@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nexwork.edith.ui.input.PredictionDebugOverlay
 import com.nexwork.edith.ui.input.rememberTouchPredictionCoordinator
+import com.nexwork.edith.ui.input.unpackFirstFloat
+import com.nexwork.edith.ui.input.unpackSecondFloat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -403,6 +405,7 @@ fun MainScreen(
             val downTimeMs = System.currentTimeMillis()
             val startX = down.position.x
             val startY = down.position.y
+            touchCoordinator.onGestureStart(startX, startY, down.uptimeMillis)
             val screenWidth = size.width.toFloat().coerceAtLeast(1f)
             val screenHeight = size.height.toFloat().coerceAtLeast(1f)
             val normStartX = startX / screenWidth
@@ -450,6 +453,7 @@ fun MainScreen(
               }
               val activeChanges = event.changes.filter { it.pressed }
               if (activeChanges.isEmpty()) {
+                touchCoordinator.onGestureEnd()
                 if (!isDrag && !isPinch && !settingsTriggered) {
                   event.changes.forEach { it.consume() }
                   haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -477,8 +481,9 @@ fun MainScreen(
               }
 
               val change = activeChanges.firstOrNull { it.id == down.id } ?: activeChanges.first()
-              val dx = change.position.x - change.previousPosition.x
-              val dy = change.position.y - change.previousPosition.y
+              val packedDelta = touchCoordinator.ingestPointerChange(change)
+              val dx = unpackFirstFloat(packedDelta)
+              val dy = unpackSecondFloat(packedDelta)
               totalDx += dx
               totalDy += dy
 
