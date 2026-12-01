@@ -480,6 +480,8 @@ class OtaUpdater(private val context: Context) {
       connectTimeout = 12_000
       readTimeout = 15_000
       instanceFollowRedirects = true
+      useCaches = false
+      setRequestProperty("Cache-Control", "no-cache")
       setRequestProperty("Accept", "application/vnd.github+json, application/json")
       setRequestProperty("User-Agent", "EDITH-Launcher-OTA")
     }
