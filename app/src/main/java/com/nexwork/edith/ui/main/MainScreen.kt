@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.nexwork.edith.ui.hud.HudBatteryReadout
 import com.nexwork.edith.ui.input.PredictionDebugOverlay
 import com.nexwork.edith.ui.input.rememberTouchPredictionCoordinator
 import com.nexwork.edith.ui.input.unpackFirstFloat
@@ -707,6 +708,17 @@ fun MainScreen(
         .zIndex(2f)
         .align(Alignment.TopStart)
         .padding(start = 18.dp, end = 18.dp, top = otaTop),
+    )
+
+    HudBatteryReadout(
+      batteryPct = state.telemetry.batteryPct,
+      isCharging = state.telemetry.isCharging,
+      visible = !topHudHidden,
+      modifier = Modifier
+        .zIndex(2f)
+        .align(Alignment.TopEnd)
+        .statusBarsPadding()
+        .padding(top = 14.dp, end = 18.dp),
     )
 
 
