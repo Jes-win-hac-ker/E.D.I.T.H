@@ -17,12 +17,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            lint {
-                abortOnError = false
-            }
         }
     }
     compileOptions {
@@ -47,10 +43,9 @@ kotlin {
     jvmToolchain(17)
 }
 
-// Disabled: Gradle 9.x dependency locking requires explicit task setup; Coil lock files can't be generated automatically
-// dependencyLocking {
-//     lockAllConfigurations()
-// }
+dependencyLocking {
+    lockAllConfigurations()
+}
 
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
@@ -59,6 +54,7 @@ dependencies {
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.input.motionprediction)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
 
@@ -79,9 +75,6 @@ dependencies {
   // Local tests: jUnit, coroutines, Android runner
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-
-  // Image loading with memory cache
-  implementation(libs.coil)
 
   // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)

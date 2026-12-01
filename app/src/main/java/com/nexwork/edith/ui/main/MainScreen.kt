@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.nexwork.edith.ui.input.PredictionDebugOverlay
+import com.nexwork.edith.ui.input.rememberTouchPredictionCoordinator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -355,6 +357,7 @@ fun MainScreen(
     launcherSettings = state.launcherSettings,
   ) {
   val activeStyle = LocalLauncherStyle.current
+  val touchCoordinator = rememberTouchPredictionCoordinator()
   LaunchedEffect(activeStyle.accentPreset, activeStyle.hudIntensity) {
     val gp = activeStyle.accentPreset.toGlobePalette()
     val gain = when (activeStyle.hudIntensity) {
@@ -807,6 +810,7 @@ fun MainScreen(
         }
         lastScreenActivityMs = System.currentTimeMillis()
       },
+      predictionCoordinator = touchCoordinator,
       modifier = Modifier
         .zIndex(4f)
         .align(Alignment.TopStart)
@@ -858,6 +862,12 @@ fun MainScreen(
       modifier = Modifier
         .zIndex(4.4f)
         .align(Alignment.BottomCenter),
+    )
+
+    PredictionDebugOverlay(
+      coordinator = touchCoordinator,
+      visible = false,
+      modifier = Modifier.zIndex(9f),
     )
 
   }

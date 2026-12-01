@@ -3,6 +3,7 @@ package com.nexwork.edith.ui.hud
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,9 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +54,10 @@ import androidx.compose.ui.zIndex
 import com.nexwork.edith.model.AppEntry
 import com.nexwork.edith.model.AppFootprint
 import com.nexwork.edith.theme.Crimson
+import com.nexwork.edith.ui.input.TouchPredictionCoordinator
+import com.nexwork.edith.ui.input.rememberTouchPredictionCoordinator
+import com.nexwork.edith.ui.input.unpackFirstFloat
+import com.nexwork.edith.ui.input.unpackSecondFloat
 import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LocalCrimsonMonetActive
 import com.nexwork.edith.theme.LocalLauncherStyle
@@ -116,7 +118,9 @@ fun HudCardDeck(
   onOpenAppInfo: (AppEntry) -> Unit = {},
   onUninstallApp: (AppEntry) -> Unit = {},
   onActionArmedChange: (Boolean) -> Unit = {},
+  predictionCoordinator: TouchPredictionCoordinator? = null,
 ) {
+  val touchCoordinator = predictionCoordinator ?: rememberTouchPredictionCoordinator()
   val groups = remember(apps) { groupApps(apps) }
   val typing = searchQuery.trim().isNotEmpty()
   val activeGroup = remember(groups, browseGroup, browse, typing) {
@@ -158,21 +162,29 @@ fun HudCardDeck(
   val settleFwd = remember(density) { with(density) { 18.dp.toPx() } }
   val settleBack = remember(density) { with(density) { 30.dp.toPx() } }
 
-  fun animateFocusTo(target: Float) {
+  fun animateFocusTo(target: Float, initialVelocitySlotsPerSec: Float = 0f) {
     snapJob?.cancel()
     snapJob = scope.launch {
       focusAnim.snapTo(focusPos.floatValue)
-      focusAnim.animateTo(target, tween(180)) {
+      focusAnim.animateTo(
+        targetValue = target,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 520f),
+        initialVelocity = initialVelocitySlotsPerSec,
+      ) {
         focusPos.floatValue = value
       }
     }
   }
 
-  fun animateSwipeTo(target: Float, nextArmed: String?) {
+  fun animateSwipeTo(target: Float, nextArmed: String?, initialVelocityPerSec: Float = 0f) {
     swipeJob?.cancel()
     swipeJob = scope.launch {
       swipeAnim.snapTo(swipePos.floatValue)
-      swipeAnim.animateTo(target, tween(170)) {
+      swipeAnim.animateTo(
+        targetValue = target,
+        animationSpec = spring(dampingRatio = 0.94f, stiffness = 560f),
+        initialVelocity = initialVelocityPerSec,
+      ) {
         swipePos.floatValue = value
       }
       if (target <= 0.001f) {
@@ -289,107 +301,89 @@ fun HudCardDeck(
     val followers = (pool.size - 1 - spot).coerceIn(0, 4)
     val stackBottom = cardPx + with(density) { (followers * 18).dp.toPx() + 6.dp.toPx() }
 
-    // LazyColumn: only composes visible cards (spot window ±1), skipping off-screen composition/measurement.
-    // focusedState tracks integer spot boundaries so continuous drag/snap moves GPU layers without invalidating card DrawScopes.
-    val lazyListState = rememberLazyListState(
-      initialFirstVisibleItemIndex = spot.coerceAtLeast(0),
-      initialFirstVisibleItemScrollOffset = 0,
-    )
-    LaunchedEffect(spot) {
-      val clampedSpot = spot.coerceIn(0, lazyListState.layoutInfo.totalItemsCount - 1)
-      lazyListState.animateScrollToItem(clampedSpot)
-    }
+    // Render only the visible 5-card fan plus 1 pre-warmed card below; focusedState tracks integer
+    // spot boundaries so continuous drag/snap moves GPU layers without invalidating card DrawScopes.
+    pool.forEachIndexed { slot, card ->
+      val slotDist = slot - spot
+      if (slotDist < -1 || slotDist > 5) return@forEachIndexed
 
-    LazyColumn(
-      state = lazyListState,
-      modifier = Modifier.fillMaxSize(),
-      reverseLayout = true,
-      verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-      itemsIndexed(pool, key = { index, card ->
-        when (card) {
-          is DeckCard.App -> "a:${card.entry.packageName}"
-          is DeckCard.Group -> "g:${card.group.name}"
+      val cardKey = when (card) {
+        is DeckCard.App -> "a:${card.entry.packageName}"
+        is DeckCard.Group -> "g:${card.group.name}"
+      }
+      key(cardKey) {
+        val cardReveal = remember(slot, steps, exiting) {
+          val step = if (exiting) last - slot else slot
+          { staggeredReveal(revealAnim.value, step, steps, Stagger) }
         }
-      }) { slot, card ->
-        val slotDist = slot - spot
-        if (slotDist < -1 || slotDist > 5) return@itemsIndexed
+        val cardCharge = remember(slot) { { if (slot == 0) chargeAnim.value else 0f } }
+        val focusedState = remember(slot) { derivedStateOf { slot <= spot } }
+        val cardFocused = remember(focusedState) { { focusedState.value } }
+        val isTrayOwner = (card as? DeckCard.App)?.entry?.packageName?.let {
+          it == swipePkg || it == armedPkg
+        } == true
 
-        // Stable key: matches the itemsIndexed key to ensure identity continuity
-        key("a:${(card as? DeckCard.App)?.entry?.packageName ?: "g:${(card as? DeckCard.Group)?.group?.name ?: slot}"}") {
-          val cardReveal = remember(slot, steps, exiting) {
-            val step = if (exiting) last - slot else slot
-            { staggeredReveal(revealAnim.value, step, steps, Stagger) }
+        Box(
+          Modifier
+            .fillMaxWidth()
+            .aspectRatio(312f / 124f)
+            .zIndex(-slot.toFloat())
+            .graphicsLayer {
+              val depth = slot - focusPos.floatValue
+              val progress = cardReveal()
+              if (progress <= 0.001f || depth < -1.2f || depth > 5.0f) {
+                alpha = 0f
+              } else {
+                alpha = when {
+                  depth <= 0f -> (1f + depth).coerceIn(0f, 1f)
+                  depth <= 4f -> (1f - 0.17f * depth).coerceAtLeast(0.34f)
+                  else -> (0.34f * (5f - depth)).coerceIn(0f, 0.34f)
+                }
+                translationY = if (depth > 0f) depth * settleFwd else depth * settleBack
+                val scale = (if (depth > 0f) 1f - 0.06f * depth else 1f + 0.08f * -depth) *
+                  (0.985f + 0.015f * progress)
+                scaleX = scale
+                scaleY = scale
+              }
+            }
+            .clipToBounds(),
+        ) {
+          if (isTrayOwner) {
+            CardSwipeActionTray(
+              isSystemApp = card.entry.isSystemApp,
+              revealFraction = { swipePos.floatValue },
+              modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(trayWidthDp)
+                .fillMaxHeight(),
+            )
           }
-          val cardCharge = remember(slot) { { if (slot == 0) chargeAnim.value else 0f } }
-          val focusedState = remember(slot) { derivedStateOf { slot <= spot } }
-          val cardFocused = remember(focusedState) { { focusedState.value } }
-          val isTrayOwner = (card as? DeckCard.App)?.entry?.packageName?.let {
-            it == swipePkg || it == armedPkg
-          } == true
 
           Box(
             Modifier
-              .fillMaxWidth()
-              .aspectRatio(312f / 124f)
-              .zIndex(-slot.toFloat())
+              .fillMaxSize()
               .graphicsLayer {
-                val depth = slot - focusPos.floatValue
-                val progress = cardReveal()
-                if (progress <= 0.001f || depth < -1.2f || depth > 5.0f) {
-                  alpha = 0f
-                } else {
-                  alpha = when {
-                    depth <= 0f -> (1f + depth).coerceIn(0f, 1f)
-                    depth <= 4f -> (1f - 0.17f * depth).coerceAtLeast(0.34f)
-                    else -> (0.34f * (5f - depth)).coerceIn(0f, 0.34f)
-                  }
-                  translationY = if (depth > 0f) depth * settleFwd else depth * settleBack
-                  val scale = (if (depth > 0f) 1f - 0.06f * depth else 1f + 0.08f * -depth) *
-                    (0.985f + 0.015f * progress)
-                  scaleX = scale
-                  scaleY = scale
+                if (isTrayOwner) {
+                  translationX = -swipePos.floatValue * trayWidthPx
                 }
-              }
-              .clipToBounds(),
+              },
           ) {
-            if (isTrayOwner) {
-              CardSwipeActionTray(
-                isSystemApp = card.entry.isSystemApp,
-                revealFraction = { swipePos.floatValue },
-                modifier = Modifier
-                  .align(Alignment.CenterEnd)
-                  .width(trayWidthDp)
-                  .fillMaxHeight(),
+            when (card) {
+              is DeckCard.App -> HudAppCard(
+                app = card.entry,
+                usageFraction = card.usageMillis.toFloat() / peak,
+                footprint = footprints[card.entry.packageName],
+                unreadCount = notificationCounts[card.entry.packageName] ?: 0,
+                reveal = cardReveal,
+                charge = cardCharge,
+                focused = cardFocused,
               )
-            }
-
-            Box(
-              Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                  if (isTrayOwner) {
-                    translationX = -swipePos.floatValue * trayWidthPx
-                  }
-                },
-            ) {
-              when (card) {
-                is DeckCard.App -> HudAppCard(
-                  app = card.entry,
-                  usageFraction = card.usageMillis.toFloat() / peak,
-                  footprint = footprints[card.entry.packageName],
-                  unreadCount = notificationCounts[card.entry.packageName] ?: 0,
-                  reveal = cardReveal,
-                  charge = cardCharge,
-                  focused = cardFocused,
-                )
-                is DeckCard.Group -> HudGroupCard(
-                  group = card.group,
-                  usageFraction = card.usageMillis.toFloat() / peak,
-                  reveal = cardReveal,
-                  focused = cardFocused,
-                )
-              }
+              is DeckCard.Group -> HudGroupCard(
+                group = card.group,
+                usageFraction = card.usageMillis.toFloat() / peak,
+                reveal = cardReveal,
+                focused = cardFocused,
+              )
             }
           }
         }
@@ -426,11 +420,13 @@ fun HudCardDeck(
             snapJob?.cancel()
             val startX = down.position.x
             val startY = down.position.y
-            var lastY = startY
+            touchCoordinator.onGestureStart(startX, startY, down.uptimeMillis)
             var axis = DeckGestureAxis.UNDECIDED
             var totalDragX = 0f
             var totalDragY = 0f
             var downwardPullAtHead = 0f
+            var trueFocus = focusPos.floatValue
+            var trueSwipe = swipePos.floatValue
 
             val downSlot = findHitSlot(startY)
             val downApp = (downSlot?.let { livePool.getOrNull(it) } as? DeckCard.App)?.entry
@@ -442,9 +438,9 @@ fun HudCardDeck(
               val event = awaitPointerEvent(PointerEventPass.Initial)
               val change = event.changes.firstOrNull { it.id == down.id } ?: break
               if (!change.pressed) break
-              val dx = change.position.x - change.previousPosition.x
-              val dy = change.position.y - lastY
-              lastY = change.position.y
+              val packedDelta = touchCoordinator.ingestPointerChange(change)
+              val dx = unpackFirstFloat(packedDelta)
+              val dy = unpackSecondFloat(packedDelta)
               totalDragX += dx
               totalDragY += dy
 
@@ -460,12 +456,14 @@ fun HudCardDeck(
                   val pkg = downApp.packageName
                   swipePkg = pkg
                   swipeStartFrac = if (curArmed == pkg) swipePos.floatValue else 0f
+                  trueSwipe = swipeStartFrac
                   if (curArmed != null && curArmed != pkg) {
                     armedPkg = null
                   }
                   crossedThresholdHaptic = shouldArmCardSwipe(swipeStartFrac)
                 } else {
                   axis = DeckGestureAxis.VERTICAL
+                  trueFocus = focusPos.floatValue
                   if (liveArmedPkg != null || liveSwipePkg != null) {
                     animateSwipeTo(0f, nextArmed = null)
                   }
@@ -475,30 +473,32 @@ fun HudCardDeck(
               when (axis) {
                 DeckGestureAxis.HORIZONTAL -> {
                   change.consume()
-                  val nextFrac = (swipeStartFrac - totalDragX / trayWidthPx).coerceIn(0f, 1.06f)
-                  swipePos.floatValue = nextFrac
-                  val armedNow = shouldArmCardSwipe(nextFrac)
+                  trueSwipe = (swipeStartFrac - totalDragX / trayWidthPx).coerceIn(0f, 1.06f)
+                  val predictedSwipe = (trueSwipe - touchCoordinator.leadX / trayWidthPx).coerceIn(0f, 1.06f)
+                  swipePos.floatValue = predictedSwipe
+                  val armedNow = shouldArmCardSwipe(trueSwipe)
                   if (!crossedThresholdHaptic && armedNow) {
                     crossedThresholdHaptic = true
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  } else if (crossedThresholdHaptic && nextFrac < CARD_SWIPE_ARM_FRACTION - 0.04f) {
+                  } else if (crossedThresholdHaptic && trueSwipe < CARD_SWIPE_ARM_FRACTION - 0.04f) {
                     crossedThresholdHaptic = false
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   }
                 }
                 DeckGestureAxis.VERTICAL -> {
                   change.consume()
-                  if (focusPos.floatValue <= 0.15f && dy > 0f) {
+                  if (trueFocus <= 0.15f && dy > 0f) {
                     downwardPullAtHead += dy
                   }
 
                   val delta = dy / pitch
                   val floor = if (liveGrouped) -0.85f else -0.55f
                   val ceiling = maxIndex.toFloat() + 0.25f
-                  val next = (focusPos.floatValue - delta).coerceIn(floor, ceiling)
+                  trueFocus = (trueFocus - delta).coerceIn(floor, ceiling)
+                  val predictedFocus = (trueFocus - touchCoordinator.leadY / pitch).coerceIn(floor, ceiling)
 
-                  focusPos.floatValue = next
-                  val newSpot = next.roundToInt().coerceIn(0, maxIndex)
+                  focusPos.floatValue = predictedFocus
+                  val newSpot = trueFocus.roundToInt().coerceIn(0, maxIndex)
                   if (newSpot != spot) {
                     spot = newSpot
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -508,19 +508,27 @@ fun HudCardDeck(
               }
             }
 
+            val packedVel = touchCoordinator.onGestureEnd()
+            val vxPxPerSec = unpackFirstFloat(packedVel)
+            val vyPxPerSec = unpackSecondFloat(packedVel)
+
             when (axis) {
               DeckGestureAxis.HORIZONTAL -> {
-                if (shouldArmCardSwipe(swipePos.floatValue)) {
+                swipePos.floatValue = trueSwipe
+                val velFracPerSec = (-vxPxPerSec / trayWidthPx).coerceIn(-6f, 6f)
+                if (shouldArmCardSwipe(trueSwipe)) {
                   if (!crossedThresholdHaptic) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                   }
-                  animateSwipeTo(1f, nextArmed = liveSwipePkg)
+                  animateSwipeTo(1f, nextArmed = liveSwipePkg, initialVelocityPerSec = velFracPerSec)
                 } else {
-                  animateSwipeTo(0f, nextArmed = null)
+                  animateSwipeTo(0f, nextArmed = null, initialVelocityPerSec = velFracPerSec)
                 }
               }
               DeckGestureAxis.VERTICAL -> {
-                if (spot == 0 && (focusPos.floatValue < -0.32f || downwardPullAtHead > 48.dp.toPx())) {
+                focusPos.floatValue = trueFocus
+                val velSlotsPerSec = (-vyPxPerSec / pitch).coerceIn(-12f, 12f)
+                if (spot == 0 && (trueFocus < -0.32f || downwardPullAtHead > 48.dp.toPx())) {
                   haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                   if (liveGrouped) {
                     onExitGroup()
@@ -528,9 +536,9 @@ fun HudCardDeck(
                     onDismiss()
                   }
                 } else {
-                  val target = focusPos.floatValue.roundToInt().coerceIn(0, maxIndex)
+                  val target = (trueFocus + velSlotsPerSec * 0.08f).roundToInt().coerceIn(0, maxIndex)
                   spot = target
-                  animateFocusTo(target.toFloat())
+                  animateFocusTo(target.toFloat(), initialVelocitySlotsPerSec = velSlotsPerSec)
                 }
               }
               DeckGestureAxis.UNDECIDED -> {
