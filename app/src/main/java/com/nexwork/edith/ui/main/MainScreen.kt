@@ -286,6 +286,7 @@ fun MainScreen(
     }
   }
   val isLandscape = landscapeRotationDeg != 0f
+  val isLandscapeState = rememberUpdatedState(isLandscape)
   val activeLandscapeRotDeg = if (landscapeRotationDeg != 0f) landscapeRotationDeg else lastLandscapeRotDeg
   var isHudKeyboardVisible by remember { mutableStateOf(false) }
   var useSystemIme by remember { mutableStateOf(false) }
@@ -527,13 +528,13 @@ fun MainScreen(
               if (gestureMode == 0 && dragDistance >= lockSlopPx) {
                 val absDx = kotlin.math.abs(totalDx)
                 val absDy = kotlin.math.abs(totalDy)
-                gestureMode = if (absDy > absDx * 1.25f) 2 else 1
+                gestureMode = if (!isLandscapeState.value && absDy > absDx * 1.25f) 2 else 1
               }
 
               if (gestureMode == 1) {
                 change.consume()
                 globeController.rotate(dx, dy)
-              } else if (gestureMode == 2) {
+              } else if (gestureMode == 2 && !isLandscapeState.value) {
                 change.consume()
                 val elapsedMs = System.currentTimeMillis() - downTimeMs
                 val triggerPx = if (elapsedMs <= 180L) flickTriggerPx else dragTriggerPx
