@@ -7,8 +7,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.res.Configuration
 import android.os.SystemClock
+import android.view.OrientationEventListener
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,7 +57,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -259,7 +260,33 @@ fun MainScreen(
   val consoleOpen = state.isSpotlightSearchOpen || state.isAppBrowseOpen
   val settingsOpen = state.settingsStage != SettingsStage.CLOSED
   val searchOpen = state.isSpotlightSearchOpen
-  val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+  var landscapeRotationDeg by remember { mutableStateOf(0f) }
+  var lastLandscapeRotDeg by remember { mutableStateOf(90f) }
+  DisposableEffect(context, isResumed) {
+    val listener = object : OrientationEventListener(context) {
+      override fun onOrientationChanged(orientation: Int) {
+        if (orientation == ORIENTATION_UNKNOWN) return
+        val next = when {
+          orientation in 235..305 -> 90f
+          orientation in 55..125 -> -90f
+          orientation <= 35 || orientation >= 325 -> 0f
+          else -> return
+        }
+        if (next != 0f) lastLandscapeRotDeg = next
+        if (landscapeRotationDeg != next) {
+          landscapeRotationDeg = next
+        }
+      }
+    }
+    if (isResumed && listener.canDetectOrientation()) {
+      listener.enable()
+    }
+    onDispose {
+      listener.disable()
+    }
+  }
+  val isLandscape = landscapeRotationDeg != 0f
+  val activeLandscapeRotDeg = if (landscapeRotationDeg != 0f) landscapeRotationDeg else lastLandscapeRotDeg
   var isHudKeyboardVisible by remember { mutableStateOf(false) }
   var useSystemIme by remember { mutableStateOf(false) }
   LaunchedEffect(consoleOpen) {
@@ -722,11 +749,36 @@ fun MainScreen(
         .padding(top = 14.dp, end = 18.dp),
     )
 
-    KaggleLandscapeHud(
-      visible = isLandscape && !isClockMounted && !isOtaMounted && !consoleOpen && !settingsOpen && !isSettingsMounted,
-      onMountedChange = { isKaggleMounted = it },
-      modifier = Modifier.zIndex(2.5f).fillMaxSize().padding(end = maxWidth * 0.28f),
-    )
+    Box(
+      modifier = Modifier
+        .zIndex(2.5f)
+        .align(Alignment.TopStart)
+        .statusBarsPadding()
+        .size(width = maxWidth, height = globeApexY),
+    ) {
+      KaggleLandscapeHud(
+        visible = isLandscape && !isClockMounted && !isOtaMounted && !consoleOpen && !settingsOpen && !isSettingsMounted,
+        onMountedChange = { isKaggleMounted = it },
+        modifier = Modifier
+          .layout { measurable, constraints ->
+            // Measure child swapped (landscape width = bay height, landscape height = bay width)
+            val swapped = constraints.copy(
+              minWidth = constraints.minHeight,
+              maxWidth = constraints.maxHeight,
+              minHeight = constraints.minWidth,
+              maxHeight = constraints.maxWidth,
+            )
+            val placeable = measurable.measure(swapped)
+            layout(constraints.maxWidth, constraints.maxHeight) {
+              val x = (constraints.maxWidth - placeable.width) / 2
+              val y = (constraints.maxHeight - placeable.height) / 2
+              placeable.placeWithLayer(x, y) {
+                rotationZ = activeLandscapeRotDeg
+              }
+            }
+          },
+      )
+    }
 
 
     HudSettingsOverlayLayer(

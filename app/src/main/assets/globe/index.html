@@ -192,15 +192,12 @@
 
             // 7. Option 2 Orbital Horizon Arc, Idle Center Showcase & Search Transitions
             let horizonScale = 0.98;
-            let horizonPosX = 0;
             let horizonPosY = -118;
             let centerScale = 0.46;
             let centerPosY = -10;
             let searchScale = 0.60;
             let targetScale = horizonScale;
             let currentScale = horizonScale;
-            let targetPosX = horizonPosX;
-            let currentPosX = horizonPosX;
             let targetPosY = horizonPosY;
             let currentPosY = horizonPosY;
             let hasInitializedPose = false;
@@ -262,7 +259,6 @@
             function applyTargetPresentation() {
                 if (searchModeActive) {
                     targetScale = searchScale;
-                    targetPosX = 0;
                     targetPosY = -28;
                     if (W.latLonToVector3) {
                         const localVec = W.latLonToVector3(userLat, userLon, radius);
@@ -272,13 +268,11 @@
                     wakeLoop(520);
                 } else if (ambientCentered) {
                     targetScale = centerScale;
-                    targetPosX = 0;
                     targetPosY = centerPosY;
                     targetRotX = 0;
                     wakeLoop(950);
                 } else {
                     targetScale = horizonScale;
-                    targetPosX = horizonPosX;
                     targetPosY = horizonPosY;
                     targetRotX = 0;
                     wakeLoop(950);
@@ -289,44 +283,31 @@
                 const width = window.innerWidth || 1;
                 const height = window.innerHeight || 1;
                 const aspect = width / height;
-                const isLand = width > height;
-                const refAspect = isLand ? (height / width) : aspect;
-                const pxScale = isLand ? (width / height) : 1.0;
 
                 camera.aspect = aspect;
                 camera.updateProjectionMatrix();
                 renderer.setSize(width, height);
 
                 const halfH = 280 * Math.tan(THREE.MathUtils.degToRad(45 / 2));
-                const halfW = halfH * aspect;
                 const apexY = -10 - 0.30 * halfH;
 
-                const baseHorizonScale = Math.min(1.22, Math.max(0.86, refAspect * 2.18));
-                horizonScale = baseHorizonScale * pxScale;
-                if (isLand) {
-                    const apexX = 0.42 * halfW;
-                    horizonPosX = apexX + radius * horizonScale;
-                    horizonPosY = -10;
-                } else {
-                    horizonPosX = 0;
-                    horizonPosY = apexY - radius * horizonScale;
-                }
+                horizonScale = Math.min(1.22, Math.max(0.86, aspect * 2.18));
+                horizonPosY = apexY - radius * horizonScale;
 
-                centerScale = Math.min(0.48, Math.max(0.36, refAspect * 1.02)) * pxScale;
+                centerScale = Math.min(0.48, Math.max(0.36, aspect * 1.02));
                 centerPosY = -10;
 
-                searchScale = Math.min(0.60, Math.max(0.46, refAspect * 1.32)) * pxScale;
+                searchScale = Math.min(0.60, Math.max(0.46, aspect * 1.32));
 
                 camera.position.set(0, 15, 280);
                 camera.lookAt(0, -10, 0);
 
                 if (!hasInitializedPose) {
                     hasInitializedPose = true;
+                    currentScale = horizonScale;
+                    currentPosY = horizonPosY;
                 }
                 applyTargetPresentation();
-                currentScale = targetScale;
-                currentPosX = targetPosX;
-                currentPosY = targetPosY;
             }
 
             resize();
@@ -357,14 +338,13 @@
 
             // 8B. SEARCH & AMBIENT CENTER TRANSITIONS
             function startPoseTransition(durMs) {
-                const posDelta = Math.abs(targetPosX - currentPosX) + Math.abs(targetPosY - currentPosY);
+                const posDelta = Math.abs(targetPosY - currentPosY);
                 const scaleDelta = Math.abs(targetScale - currentScale);
                 const effectiveDur = (posDelta < 0.5 && scaleDelta < 0.002) ? 0 : durMs;
                 poseTransition = {
                     startMs: performance.now(),
                     durationMs: effectiveDur,
                     startScale: currentScale,
-                    startPosX: currentPosX,
                     startPosY: currentPosY,
                     startZoom: userZoom,
                     startRotX: globeGroup.rotation.x,
@@ -749,7 +729,6 @@
                         : clamp01((rawNow - poseTransition.startMs) / poseTransition.durationMs);
                     const eased = easeInOutCubic(u);
                     currentScale = THREE.MathUtils.lerp(poseTransition.startScale, targetScale, eased);
-                    currentPosX = THREE.MathUtils.lerp(poseTransition.startPosX, targetPosX, eased);
                     currentPosY = THREE.MathUtils.lerp(poseTransition.startPosY, targetPosY, eased);
                     if (ambientCentered) {
                         userZoom = THREE.MathUtils.lerp(poseTransition.startZoom, 1.0, eased);
@@ -759,7 +738,6 @@
                     }
                     if (u >= 1) {
                         currentScale = targetScale;
-                        currentPosX = targetPosX;
                         currentPosY = targetPosY;
                         if (ambientCentered) userZoom = 1.0;
                         if (!searchModeActive && !isDragging) globeGroup.rotation.x = targetRotX;
@@ -771,7 +749,6 @@
                     }
                 } else {
                     currentScale = THREE.MathUtils.lerp(currentScale, targetScale, lerpT);
-                    currentPosX = THREE.MathUtils.lerp(currentPosX, targetPosX, lerpT);
                     currentPosY = THREE.MathUtils.lerp(currentPosY, targetPosY, lerpT);
                     if (ambientCentered && Math.abs(1.0 - userZoom) > 0.001) {
                         userZoom = THREE.MathUtils.lerp(userZoom, 1.0, lerpT);
@@ -781,7 +758,7 @@
 
                 const effectiveScale = currentScale * userZoom * startupScaleMult;
                 globeGroup.scale.set(effectiveScale, effectiveScale, effectiveScale);
-                globeGroup.position.set(currentPosX, currentPosY, 0);
+                globeGroup.position.set(0, currentPosY, 0);
 
                 if (searchModeActive) {
                     const searchT = 1 - Math.pow(0.92, step60);
