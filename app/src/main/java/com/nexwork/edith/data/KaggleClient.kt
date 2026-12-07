@@ -65,9 +65,9 @@ class KaggleClient(
 ) {
 
   suspend fun fetchDashboard(creds: KaggleCredentials): KaggleDashboardSnapshot = withContext(Dispatchers.IO) {
-    val authHeader = Credentials.basic(creds.username, creds.key)
+    val authHeader = buildAuthHeader(creds)
     val listResult = runCatching {
-      val listJson = getText("$API_BASE/kernels/list?mine=true&sortBy=dateRun&pageSize=12", authHeader)
+      val listJson = getText(buildKernelsListUrl(creds.username), authHeader)
       parseKernelsListJson(listJson)
     }
 
@@ -151,6 +151,19 @@ class KaggleClient(
       .build()
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    internal fun buildAuthHeader(creds: KaggleCredentials): String {
+      val cleanKey = creds.key.trim()
+      return if (cleanKey.startsWith("KGAT_")) {
+        "Bearer $cleanKey"
+      } else {
+        Credentials.basic(creds.username.trim(), cleanKey)
+      }
+    }
+
+    internal fun buildKernelsListUrl(username: String): String {
+      return "$API_BASE/kernels/list?user=${enc(username.trim())}&sortBy=dateRun&pageSize=12"
+    }
 
     private fun stateSortPriority(state: KaggleJobState): Int = when (state) {
       KaggleJobState.RUNNING -> 0

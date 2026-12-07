@@ -65,4 +65,19 @@ class KaggleClientTest {
     assertEquals(KaggleJobState.ERROR, updated.state)
     assertEquals("OutOfMemoryError", updated.failureMessage)
   }
+
+  @Test
+  fun buildAuthHeader_usesBearerForKgatTokensAndBasicOtherwise() {
+    val kgatHeader = KaggleClient.buildAuthHeader(KaggleCredentials("alice", "KGAT_sample_token"))
+    assertEquals("Bearer KGAT_sample_token", kgatHeader)
+
+    val basicHeader = KaggleClient.buildAuthHeader(KaggleCredentials("alice", "legacy_hex_key"))
+    assertEquals("Basic YWxpY2U6bGVnYWN5X2hleF9rZXk=", basicHeader)
+  }
+
+  @Test
+  fun buildKernelsListUrl_usesUserParamInsteadOfMine() {
+    val url = KaggleClient.buildKernelsListUrl("alice")
+    assertEquals("https://www.kaggle.com/api/v1/kernels/list?user=alice&sortBy=dateRun&pageSize=12", url)
+  }
 }
