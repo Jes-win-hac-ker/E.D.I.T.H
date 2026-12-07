@@ -283,6 +283,9 @@
                 const width = window.innerWidth || 1;
                 const height = window.innerHeight || 1;
                 const aspect = width / height;
+                const isLand = width > height;
+                const refAspect = isLand ? (height / width) : aspect;
+                const pxScale = isLand ? (width / height) : 1.0;
 
                 camera.aspect = aspect;
                 camera.updateProjectionMatrix();
@@ -291,23 +294,24 @@
                 const halfH = 280 * Math.tan(THREE.MathUtils.degToRad(45 / 2));
                 const apexY = -10 - 0.30 * halfH;
 
-                horizonScale = Math.min(1.22, Math.max(0.86, aspect * 2.18));
+                const baseHorizonScale = Math.min(1.22, Math.max(0.86, refAspect * 2.18));
+                horizonScale = baseHorizonScale * pxScale;
                 horizonPosY = apexY - radius * horizonScale;
 
-                centerScale = Math.min(0.48, Math.max(0.36, aspect * 1.02));
+                centerScale = Math.min(0.48, Math.max(0.36, refAspect * 1.02)) * pxScale;
                 centerPosY = -10;
 
-                searchScale = Math.min(0.60, Math.max(0.46, aspect * 1.32));
+                searchScale = Math.min(0.60, Math.max(0.46, refAspect * 1.32)) * pxScale;
 
                 camera.position.set(0, 15, 280);
                 camera.lookAt(0, -10, 0);
 
                 if (!hasInitializedPose) {
                     hasInitializedPose = true;
-                    currentScale = horizonScale;
-                    currentPosY = horizonPosY;
                 }
                 applyTargetPresentation();
+                currentScale = targetScale;
+                currentPosY = targetPosY;
             }
 
             resize();

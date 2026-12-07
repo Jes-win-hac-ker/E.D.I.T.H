@@ -86,10 +86,15 @@ import kotlinx.coroutines.launch
 fun KaggleLandscapeHud(
   visible: Boolean,
   modifier: Modifier = Modifier,
+  onMountedChange: (Boolean) -> Unit = {},
 ) {
   val revealAnim = remember { Animatable(0f) }
   var mounted by remember { mutableStateOf(visible) }
   var isRetracting by remember { mutableStateOf(false) }
+
+  LaunchedEffect(mounted) {
+    onMountedChange(mounted)
+  }
 
   LaunchedEffect(visible) {
     if (visible) {

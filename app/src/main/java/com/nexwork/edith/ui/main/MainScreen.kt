@@ -130,6 +130,7 @@ fun MainScreen(
   val isStartupComplete by globeController.isStartupComplete.collectAsStateWithLifecycle()
   var isClockMounted by remember { mutableStateOf(false) }
   var isOtaMounted by remember { mutableStateOf(false) }
+  var isKaggleMounted by remember { mutableStateOf(false) }
   val isHudMounted = isClockMounted || isOtaMounted
   val settingsChoreographer = rememberHudSettingsChoreographer(state.settingsStage)
   var isSettingsMounted by remember { mutableStateOf(state.settingsStage != SettingsStage.CLOSED) }
@@ -685,7 +686,7 @@ fun MainScreen(
 
     // The clock crowns the globe horizon apex after startup assembly completes and the globe rests at horizon.
     val topHudHidden =
-      isLandscape || consoleOpen || settingsOpen || isSettingsMounted || state.isAmbientCentered || !isGlobeAtHorizon || !isStartupComplete
+      isLandscape || isKaggleMounted || consoleOpen || settingsOpen || isSettingsMounted || state.isAmbientCentered || !isGlobeAtHorizon || !isStartupComplete
     val globeApexY = maxHeight * 0.64f
     val clockTop = (globeApexY - 82.dp).coerceAtLeast(66.dp)
     HudClock(
@@ -726,7 +727,8 @@ fun MainScreen(
     )
 
     KaggleLandscapeHud(
-      visible = isLandscape && !consoleOpen && !settingsOpen && !isSettingsMounted,
+      visible = isLandscape && !isClockMounted && !isOtaMounted && !consoleOpen && !settingsOpen && !isSettingsMounted,
+      onMountedChange = { isKaggleMounted = it },
       modifier = Modifier.zIndex(2.5f),
     )
 
