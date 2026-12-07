@@ -306,7 +306,7 @@ fun MainScreen(
   LaunchedEffect(globeSearchActive) {
     globeController.setSearchActive(globeSearchActive)
   }
-  val globeAmbientCentered = state.isAmbientCentered && !isHudMounted
+  val globeAmbientCentered = state.isAmbientCentered && !isHudMounted && !isLandscape
   LaunchedEffect(globeAmbientCentered) {
     globeController.setAmbientCentered(globeAmbientCentered)
   }
@@ -729,7 +729,7 @@ fun MainScreen(
     KaggleLandscapeHud(
       visible = isLandscape && !isClockMounted && !isOtaMounted && !consoleOpen && !settingsOpen && !isSettingsMounted,
       onMountedChange = { isKaggleMounted = it },
-      modifier = Modifier.zIndex(2.5f),
+      modifier = Modifier.zIndex(2.5f).fillMaxSize().padding(end = maxWidth * 0.28f),
     )
 
 
