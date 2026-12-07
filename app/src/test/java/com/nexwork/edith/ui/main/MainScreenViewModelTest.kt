@@ -168,19 +168,19 @@ class MainScreenViewModelTest {
   }
 
   @Test
-  fun ambientCenter_entersOnIdleAndWakesOnActivity() = runTest {
+  fun ambientCenter_isDisabledAndStaysDockedAtHorizon() = runTest {
     val viewModel = MainScreenViewModel(FakeMyModelRepository())
     assertFalse(viewModel.launcherState.value.isAmbientCentered)
 
     viewModel.enterAmbientCenter()
-    assertTrue(viewModel.launcherState.value.isAmbientCentered)
+    assertFalse(viewModel.launcherState.value.isAmbientCentered)
 
     viewModel.wakeFromAmbient()
     assertFalse(viewModel.launcherState.value.isAmbientCentered)
   }
 
   @Test
-  fun autoDeactivateConsole_closesSearchAndBrowseIntoAmbientCenter() = runTest {
+  fun autoDeactivateConsole_closesSearchAndBrowseToDockedHorizon() = runTest {
     val viewModel = MainScreenViewModel(FakeMyModelRepository())
 
     viewModel.openSpotlightSearch()
@@ -192,12 +192,12 @@ class MainScreenViewModelTest {
     viewModel.enterAmbientCenter()
     assertFalse(viewModel.launcherState.value.isAmbientCentered)
 
-    // Auto-deactivation closes console cleanly and glides globe straight to center
+    // Auto-deactivation closes console cleanly and returns to docked horizon
     viewModel.autoDeactivateConsole()
     assertFalse(viewModel.launcherState.value.isSpotlightSearchOpen)
     assertFalse(viewModel.launcherState.value.isAppBrowseOpen)
     assertEquals("", viewModel.launcherState.value.searchQuery)
-    assertTrue(viewModel.launcherState.value.isAmbientCentered)
+    assertFalse(viewModel.launcherState.value.isAmbientCentered)
 
     // Opening browse wakes from ambient; manual close stays active on horizon arc
     viewModel.openAppBrowse()

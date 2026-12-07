@@ -343,10 +343,6 @@ fun MainScreen(
       keyboardController?.hide()
       focusManager.clearFocus()
       viewModel.autoDeactivateConsole()
-    } else if (!state.isAmbientCentered) {
-      val remainingMs = (12_000L - (System.currentTimeMillis() - lastScreenActivityMs)).coerceAtLeast(0L)
-      delay(remainingMs)
-      viewModel.enterAmbientCenter()
     }
   }
 

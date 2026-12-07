@@ -918,20 +918,8 @@ class MainScreenViewModel(
     }
   }
 
-  /** Parks the globe at center screen when no screen activity occurs. */
-  fun enterAmbientCenter() {
-    _launcherState.update { state ->
-      if (state.isSpotlightSearchOpen ||
-        state.isAppBrowseOpen ||
-        state.settingsStage != SettingsStage.CLOSED ||
-        state.isAmbientCentered
-      ) {
-        state
-      } else {
-        state.copy(isAmbientCentered = true)
-      }
-    }
-  }
+  /** Idle center-screen parking is disabled; globe stays docked at the horizon. */
+  fun enterAmbientCenter() = Unit
 
   /** Restores the active horizon globe layout as soon as screen activity resumes. */
   fun wakeFromAmbient() {
@@ -941,7 +929,7 @@ class MainScreenViewModel(
     }
   }
 
-  /** Deactivates an idle search/browse console and glides the globe directly to screen center. */
+  /** Deactivates an idle search/browse console and returns to the docked horizon home screen. */
   fun autoDeactivateConsole() {
     _launcherState.update { state ->
       state.copy(
@@ -950,7 +938,7 @@ class MainScreenViewModel(
         browseGroup = null,
         searchQuery = "",
         commandHint = null,
-        isAmbientCentered = true,
+        isAmbientCentered = false,
       )
     }
   }
