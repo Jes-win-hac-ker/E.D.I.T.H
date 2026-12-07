@@ -1,18 +1,22 @@
 package com.nexwork.edith.ui.hud
 
 import android.content.Intent
+import android.graphics.Paint
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,190 +45,213 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nexwork.edith.data.AcceleratorQuota
 import com.nexwork.edith.data.KaggleClient
 import com.nexwork.edith.data.KaggleDashboardSnapshot
 import com.nexwork.edith.data.KaggleJobItem
 import com.nexwork.edith.data.KaggleJobState
 import com.nexwork.edith.data.KaggleVault
-import com.nexwork.edith.theme.Crimson
 import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextPureWhite
 import com.nexwork.edith.theme.TextSilver
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Stark-HUD 2-column landscape Kaggle telemetry console:
- * - Left bay: GPU/TPU quota gauges (or live active accelerator counts) + encrypted KaggleVault import.
- * - Right bay: Running/queued/recent Kaggle notebooks with 30s auto-refresh and tap-to-open.
+ * Frameless Stark-HUD Landscape Kaggle Telemetry Console.
+ *
+ * Uses the same orbital laser-traced horizon rails (`HudTelemetryRail`), left-to-right cipher
+ * decode (`drawDecrypt`), and reverse retract exit choreography as `HudClock` and `HudOtaPill`—with
+ * zero boxy card borders.
  */
 @Composable
 fun KaggleLandscapeHud(
   visible: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  AnimatedVisibility(
-    visible = visible,
-    enter = fadeIn(tween(240)),
-    exit = fadeOut(tween(180)),
-    modifier = modifier,
+  val revealAnim = remember { Animatable(0f) }
+  var mounted by remember { mutableStateOf(visible) }
+  var isRetracting by remember { mutableStateOf(false) }
+
+  LaunchedEffect(visible) {
+    if (visible) {
+      isRetracting = false
+      mounted = true
+      val showMs = ((1f - revealAnim.value).coerceIn(0f, 1f) * 480f).roundToInt().coerceAtLeast(1)
+      revealAnim.animateTo(1f, tween(showMs, easing = LinearEasing))
+    } else if (mounted) {
+      isRetracting = true
+      val hideMs = (revealAnim.value.coerceIn(0f, 1f) * 300f).roundToInt().coerceAtLeast(1)
+      revealAnim.animateTo(0f, tween(hideMs, easing = LinearEasing))
+      mounted = false
+      isRetracting = false
+    }
+  }
+
+  if (!mounted) return
+
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val density = LocalDensity.current
+  val style = LocalLauncherStyle.current
+  val accent = style.accent
+
+  val vault = remember(context) { KaggleVault(context) }
+  val client = remember { KaggleClient() }
+  var snapshot by remember { mutableStateOf(KaggleDashboardSnapshot()) }
+  var isSyncing by remember { mutableStateOf(false) }
+  var showKeyInput by remember { mutableStateOf(false) }
+  var jsonInput by remember { mutableStateOf("") }
+  var keyError by remember { mutableStateOf<String?>(null) }
+
+  suspend fun refreshNow() {
+    val creds = vault.getCredentials()
+    if (creds == null) {
+      snapshot = KaggleDashboardSnapshot(configured = false)
+      return
+    }
+    isSyncing = true
+    snapshot = client.fetchDashboard(creds)
+    isSyncing = false
+  }
+
+  LaunchedEffect(visible) {
+    if (!visible) return@LaunchedEffect
+    while (isActive) {
+      refreshNow()
+      delay(30_000L)
+    }
+  }
+
+  val pulseTransition = rememberInfiniteTransition(label = "kaggleOrbitalPulse")
+  val runPulse by pulseTransition.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 1.0f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 800),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "kaggleOrbitalAlpha",
+  )
+
+  val reveal = revealAnim.value
+  val contentAlpha = if (isRetracting) {
+    val d = (1f - reveal).coerceIn(0f, 1f)
+    1f - hudEaseInCubic(phase(d, 0.00f, 0.48f))
+  } else {
+    hudEaseOutCubic(phase(reveal, 0.24f, 0.72f))
+  }
+
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .padding(horizontal = 26.dp, vertical = 14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val style = LocalLauncherStyle.current
-    val accent = style.accent
-
-    val vault = remember(context) { KaggleVault(context) }
-    val client = remember { KaggleClient() }
-    var snapshot by remember { mutableStateOf(KaggleDashboardSnapshot()) }
-    var isSyncing by remember { mutableStateOf(false) }
-    var showKeyInput by remember { mutableStateOf(false) }
-    var jsonInput by remember { mutableStateOf("") }
-    var keyError by remember { mutableStateOf<String?>(null) }
-
-    suspend fun refreshNow() {
-      val creds = vault.getCredentials()
-      if (creds == null) {
-        snapshot = KaggleDashboardSnapshot(configured = false)
-        return
-      }
-      isSyncing = true
-      val next = client.fetchDashboard(creds)
-      snapshot = next
-      isSyncing = false
-    }
-
-    LaunchedEffect(visible) {
-      if (!visible) return@LaunchedEffect
-      while (isActive) {
-        refreshNow()
-        delay(30_000L)
-      }
-    }
-
-    val pulseTransition = rememberInfiniteTransition(label = "kaggleRunPulse")
-    val runPulse by pulseTransition.animateFloat(
-      initialValue = 0.40f,
-      targetValue = 1.0f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 800),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "kaggleRunAlpha",
-    )
-
+    // Minimal frameless top bar: identity on left, quiet SYNC / KEY actions on right
     Row(
       modifier = Modifier
-        .fillMaxSize()
-        .statusBarsPadding()
-        .padding(horizontal = 22.dp, vertical = 14.dp),
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
+        .fillMaxWidth()
+        .graphicsLayer { alpha = contentAlpha },
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Left Bay: Accelerator Quota & Credentials
+      Text(
+        text = if (snapshot.configured) {
+          "SYS.KAGGLE // @${snapshot.username.uppercase()}"
+        } else {
+          "SYS.KAGGLE // UNLINKED"
+        },
+        color = accent,
+        fontFamily = style.telemetryFontFamily,
+        fontSize = (9.5f * style.fontScale).sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.2.sp,
+      )
+
+      Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (snapshot.configured) {
+          FramelessActionText(
+            text = if (isSyncing) "SYNC..." else "SYNC",
+            color = accent,
+            enabled = !isSyncing,
+            onClick = { scope.launch { refreshNow() } },
+          )
+        }
+        FramelessActionText(
+          text = if (showKeyInput) "CLOSE" else "KEY",
+          color = TextSilver.copy(alpha = 0.85f),
+          enabled = true,
+          onClick = {
+            showKeyInput = !showKeyInput
+            keyError = null
+          },
+        )
+      }
+    }
+
+    // Two frameless orbital columns over open space
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      horizontalArrangement = Arrangement.spacedBy(26.dp),
+    ) {
+      // Left Bay: GPU & TPU Orbital Horizon Gauges
       Column(
         modifier = Modifier
           .weight(0.92f)
-          .fillMaxHeight()
-          .starkHudPlate(
-            accent = accent,
-            focused = snapshot.configured,
-            showBrackets = true,
-            bracketScale = 0.60f,
-            plateAlpha = 0.90f,
-            style = style,
-          )
-          .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+          .fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "KAGGLE.QUOTA // ACCELERATORS",
-              color = accent,
-              fontFamily = style.telemetryFontFamily,
-              fontSize = (9f * style.fontScale).sp,
-              fontWeight = FontWeight.SemiBold,
-              letterSpacing = 1.1.sp,
-            )
-            Text(
-              text = if (snapshot.configured) "@${snapshot.username.uppercase()}" else "CREDENTIALS REQUIRED",
-              color = TextPureWhite,
-              fontFamily = style.fontFamily,
-              fontSize = (11f * style.fontScale).sp,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (snapshot.configured) {
-              KaggleChip(
-                text = if (isSyncing) "..." else "SYNC",
-                tint = accent,
-                enabled = !isSyncing,
-                onClick = { scope.launch { refreshNow() } },
-              )
-            }
-            KaggleChip(
-              text = if (showKeyInput) "HIDE" else "KEY",
-              tint = TextSilver,
-              enabled = true,
-              onClick = {
-                showKeyInput = !showKeyInput
-                keyError = null
-              },
-            )
-          }
-        }
-
         if (!snapshot.configured || showKeyInput) {
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .background(style.voidTop.copy(alpha = 0.94f))
-              .border(0.8.dp, accent.copy(alpha = style.idleBorderAlpha))
-              .padding(8.dp),
+              .graphicsLayer { alpha = contentAlpha }
+              .drawBehind {
+                val y = size.height - 1.dp.toPx()
+                drawLine(
+                  color = style.graphicAccent.copy(alpha = 0.55f),
+                  start = Offset(0f, y),
+                  end = Offset(size.width, y),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+              .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
-              text = "PASTE KAGGLE.JSON (STORED IN KEYSTORE)",
+              text = "KAGGLE.AUTH // PASTE KAGGLE.JSON",
               color = TextSilver,
               fontFamily = FontFamily.Monospace,
               fontSize = 8.5.sp,
-              fontWeight = FontWeight.SemiBold,
+              letterSpacing = 0.9.sp,
             )
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.6f))
-                .border(0.8.dp, accent.copy(alpha = 0.45f))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
               if (jsonInput.isEmpty()) {
                 Text(
                   text = """{"username":"...","key":"..."}""",
-                  color = TextSilver.copy(alpha = 0.45f),
+                  color = TextSilver.copy(alpha = 0.42f),
                   fontFamily = FontFamily.Monospace,
-                  fontSize = 9.5.sp,
+                  fontSize = 10.sp,
                   maxLines = 1,
                 )
               }
@@ -236,7 +262,7 @@ fun KaggleLandscapeHud(
                 textStyle = TextStyle(
                   color = TextPureWhite,
                   fontFamily = FontFamily.Monospace,
-                  fontSize = 9.5.sp,
+                  fontSize = 10.sp,
                 ),
                 cursorBrush = SolidColor(accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -248,7 +274,7 @@ fun KaggleLandscapeHud(
                       keyError = null
                       scope.launch { refreshNow() }
                     } else {
-                      keyError = "Invalid kaggle.json"
+                      keyError = "INVALID KAGGLE.JSON"
                     }
                   }
                 ),
@@ -263,10 +289,10 @@ fun KaggleLandscapeHud(
                 fontSize = 8.5.sp,
               )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              KaggleChip(
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+              FramelessActionText(
                 text = "SAVE",
-                tint = accent,
+                color = accent,
                 enabled = jsonInput.isNotBlank(),
                 onClick = {
                   if (vault.saveFromJson(jsonInput)) {
@@ -275,14 +301,14 @@ fun KaggleLandscapeHud(
                     keyError = null
                     scope.launch { refreshNow() }
                   } else {
-                    keyError = "Invalid kaggle.json"
+                    keyError = "INVALID KAGGLE.JSON"
                   }
                 },
               )
               if (snapshot.configured) {
-                KaggleChip(
+                FramelessActionText(
                   text = "CLEAR",
-                  tint = CrimsonBright,
+                  color = CrimsonBright,
                   enabled = true,
                   onClick = {
                     vault.clear()
@@ -301,112 +327,118 @@ fun KaggleLandscapeHud(
           val tpuRunning = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.RUNNING }
           val tpuQueued = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.QUEUED }
 
-          QuotaBlock(
-            title = "GPU QUOTA",
-            quota = snapshot.gpuQuota,
-            activeCount = gpuRunning,
-            queuedCount = gpuQueued,
-            accent = accent,
-          )
-          QuotaBlock(
-            title = "TPU QUOTA",
-            quota = snapshot.tpuQuota,
-            activeCount = tpuRunning,
-            queuedCount = tpuQueued,
-            accent = accent,
+          val gpuQ = snapshot.gpuQuota
+          val gpuLow = gpuQ != null && gpuQ.remainingHours < 3.0
+          val gpuLabel = if (gpuQ != null) {
+            String.format(Locale.US, "%.1FH / %.0FH REMAINING", gpuQ.remainingHours, gpuQ.limitHours)
+          } else {
+            "$gpuRunning RUNNING · $gpuQueued QUEUED"
+          }
+          HudTelemetryRail(
+            visible = visible,
+            eyebrow = "KAGGLE.GPU // ACCELERATOR",
+            label = gpuLabel,
+            badge = if (gpuLow) "LOW" else if (gpuRunning > 0) "RUN" else "READY",
+            dismissible = false,
+            isError = gpuLow,
+            isScanning = gpuRunning > 0,
+            progressFraction = gpuQ?.usedFraction,
+            onClick = {},
+            onDismiss = {},
           )
 
-          if (!snapshot.quotaUnavailableNote.isNullOrBlank()) {
+          val tpuQ = snapshot.tpuQuota
+          val tpuLow = tpuQ != null && tpuQ.remainingHours < 3.0
+          val tpuLabel = if (tpuQ != null) {
+            String.format(Locale.US, "%.1FH / %.0FH REMAINING", tpuQ.remainingHours, tpuQ.limitHours)
+          } else {
+            "$tpuRunning RUNNING · $tpuQueued QUEUED"
+          }
+          HudTelemetryRail(
+            visible = visible,
+            eyebrow = "KAGGLE.TPU // ACCELERATOR",
+            label = tpuLabel,
+            badge = if (tpuLow) "LOW" else if (tpuRunning > 0) "RUN" else "READY",
+            dismissible = false,
+            isError = tpuLow,
+            isScanning = tpuRunning > 0,
+            progressFraction = tpuQ?.usedFraction,
+            onClick = {},
+            onDismiss = {},
+          )
+
+          val note = snapshot.error?.let { "FAULT // $it" } ?: snapshot.quotaUnavailableNote
+          if (!note.isNullOrBlank()) {
             Text(
-              text = snapshot.quotaUnavailableNote!!,
-              color = TextSilver.copy(alpha = 0.65f),
+              text = note.uppercase(),
+              color = if (snapshot.error != null) CrimsonBright else TextSilver.copy(alpha = 0.58f),
               fontFamily = FontFamily.Monospace,
               fontSize = 8.sp,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (!snapshot.error.isNullOrBlank()) {
-            Text(
-              text = "FAULT: ${snapshot.error}",
-              color = CrimsonBright,
-              fontFamily = FontFamily.Monospace,
-              fontSize = 8.5.sp,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
+              letterSpacing = 0.7.sp,
+              modifier = Modifier.graphicsLayer { alpha = contentAlpha },
             )
           }
         }
       }
 
-      // Right Bay: Pending / Working Processes
+      // Right Bay: Frameless Orbital Job Stream
       Column(
         modifier = Modifier
-          .weight(1.15f)
-          .fillMaxHeight()
-          .starkHudPlate(
-            accent = accent,
-            focused = snapshot.jobs.any { it.state == KaggleJobState.RUNNING || it.state == KaggleJobState.QUEUED },
-            showBrackets = true,
-            bracketScale = 0.60f,
-            plateAlpha = 0.90f,
-            style = style,
-          )
-          .padding(12.dp),
+          .weight(1.12f)
+          .fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         val activeJobs = snapshot.jobs.count { it.state == KaggleJobState.RUNNING || it.state == KaggleJobState.QUEUED }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "KAGGLE.JOBS // WORKING & PENDING",
-            color = accent,
-            fontFamily = style.telemetryFontFamily,
-            fontSize = (9f * style.fontScale).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.1.sp,
-          )
-          Text(
-            text = "$activeJobs ACTIVE",
-            color = if (activeJobs > 0) accent else TextSilver.copy(alpha = 0.7f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-          )
-        }
+        HudTelemetryRail(
+          visible = visible,
+          eyebrow = "KAGGLE.JOBS // WORKING & PENDING",
+          label = when {
+            !snapshot.configured -> "AWAITING CREDENTIALS"
+            isSyncing && snapshot.jobs.isEmpty() -> "QUERYING KERNELS..."
+            snapshot.jobs.isEmpty() -> "NO ACTIVE SESSIONS"
+            else -> "$activeJobs ACTIVE · ${snapshot.jobs.size} RECENT"
+          },
+          badge = if (activeJobs > 0) "LIVE" else "IDLE",
+          dismissible = false,
+          isScanning = activeJobs > 0 || isSyncing,
+          onClick = { if (snapshot.configured && !isSyncing) scope.launch { refreshNow() } },
+          onDismiss = {},
+        )
 
-        if (!snapshot.configured) {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-              text = "IMPORT KAGGLE.JSON ON LEFT TO STREAM KERNELS",
-              color = TextSilver.copy(alpha = 0.65f),
-              fontFamily = FontFamily.Monospace,
-              fontSize = 9.5.sp,
+        if (snapshot.configured && snapshot.jobs.isNotEmpty()) {
+          val titlePaint = remember(density, style.canvasBoldTypeface, style.fontScale) {
+            TextPaint(
+              Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = style.canvasBoldTypeface
+                textSize = with(density) { (10.5f * style.fontScale).sp.toPx() }
+                letterSpacing = 0.06f
+              }
             )
           }
-        } else if (snapshot.jobs.isEmpty()) {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-              text = if (isSyncing) "QUERYING KAGGLE..." else "IDLE // NO RECENT NOTEBOOKS",
-              color = TextSilver.copy(alpha = 0.7f),
-              fontFamily = FontFamily.Monospace,
-              fontSize = 9.5.sp,
-            )
+          val subPaint = remember(density, style.telemetryTypeface, style.fontScale) {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              typeface = style.telemetryTypeface
+              textSize = with(density) { (8f * style.fontScale).sp.toPx() }
+              letterSpacing = 0.08f
+            }
           }
-        } else {
+
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
           ) {
-            items(snapshot.jobs, key = { it.ref }) { job ->
-              KaggleJobRow(
+            itemsIndexed(snapshot.jobs, key = { _, job -> job.ref }) { idx, job ->
+              OrbitalKaggleJobRow(
                 job = job,
+                index = idx,
+                reveal = reveal,
+                isRetracting = isRetracting,
+                runPulse = runPulse,
                 accent = accent,
                 warnAccent = style.semanticWarn,
-                runPulse = runPulse,
+                lineAccent = style.graphicAccent,
+                titlePaint = titlePaint,
+                subPaint = subPaint,
                 onClick = {
                   runCatching {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(job.webUrl)).apply {
@@ -425,167 +457,147 @@ fun KaggleLandscapeHud(
 }
 
 @Composable
-private fun QuotaBlock(
-  title: String,
-  quota: AcceleratorQuota?,
-  activeCount: Int,
-  queuedCount: Int,
-  accent: Color,
-) {
-  val style = LocalLauncherStyle.current
-  val isLow = quota != null && quota.remainingHours < 3.0
-  val barColor = if (isLow) CrimsonBright else accent
-
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .background(style.voidTop.copy(alpha = 0.85f))
-      .border(0.8.dp, (if (isLow) Crimson else accent).copy(alpha = 0.45f))
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(5.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = title,
-        color = TextPureWhite,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 9.5.sp,
-        fontWeight = FontWeight.Bold,
-      )
-      val metric = if (quota != null) {
-        String.format(Locale.US, "%.1FH / %.0FH", quota.usedHours, quota.limitHours)
-      } else {
-        "$activeCount RUN · $queuedCount QUEUE"
-      }
-      Text(
-        text = metric,
-        color = if (isLow) CrimsonBright else accent,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 9.sp,
-        fontWeight = FontWeight.Bold,
-      )
-    }
-
-    // 0dp 10-segment bar
-    val filledSegments = if (quota != null) {
-      (quota.usedFraction * 10f).toInt().coerceIn(0, 10)
-    } else {
-      (activeCount * 3 + queuedCount).coerceIn(0, 10)
-    }
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-      for (i in 0 until 10) {
-        Box(
-          modifier = Modifier
-            .weight(1f)
-            .height(5.dp)
-            .background(
-              if (i < filledSegments) barColor else TextSilver.copy(alpha = 0.16f)
-            ),
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun KaggleJobRow(
+private fun OrbitalKaggleJobRow(
   job: KaggleJobItem,
+  index: Int,
+  reveal: Float,
+  isRetracting: Boolean,
+  runPulse: Float,
   accent: Color,
   warnAccent: Color,
-  runPulse: Float,
+  lineAccent: Color,
+  titlePaint: TextPaint,
+  subPaint: Paint,
   onClick: () -> Unit,
 ) {
-  val style = LocalLauncherStyle.current
+  val rowReveal = if (isRetracting) {
+    val d = (1f - reveal).coerceIn(0f, 1f)
+    1f - hudEaseInCubic(phase(d, 0.00f, 0.50f))
+  } else {
+    val start = (0.28f + index * 0.06f).coerceAtMost(0.75f)
+    phase(reveal, start, (start + 0.25f).coerceAtMost(1f))
+  }
+  val decryptP = rowReveal
+  val textAlpha = if (isRetracting) rowReveal else hudEaseOutCubic(rowReveal)
+
   val pipColor = when (job.state) {
     KaggleJobState.RUNNING -> accent
     KaggleJobState.QUEUED -> warnAccent
     KaggleJobState.ERROR -> CrimsonBright
     KaggleJobState.COMPLETE, KaggleJobState.UNKNOWN -> TextSilver.copy(alpha = 0.55f)
   }
-  val pipAlpha = if (job.state == KaggleJobState.RUNNING) runPulse else 1f
+  val pipAlpha = (if (job.state == KaggleJobState.RUNNING) runPulse else 1f) * textAlpha
+  val interaction = remember { MutableInteractionSource() }
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .background(style.voidTop.copy(alpha = 0.82f))
-      .border(0.8.dp, pipColor.copy(alpha = if (job.state == KaggleJobState.COMPLETE) 0.25f else 0.65f))
-      .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp, vertical = 7.dp),
+      .height(38.dp)
+      .clickable(
+        interactionSource = interaction,
+        indication = null,
+        onClick = onClick,
+      )
+      .drawBehind {
+        if (textAlpha <= 0.005f) return@drawBehind
+        // Faint laser hairline at bottom of row
+        val lineY = size.height - 1.dp.toPx()
+        drawLine(
+          color = lineAccent.copy(alpha = 0.24f * rowReveal),
+          start = Offset(0f, lineY),
+          end = Offset(size.width * rowReveal, lineY),
+          strokeWidth = 0.8.dp.toPx(),
+          cap = StrokeCap.Round,
+        )
+
+        val textStart = 14.dp.toPx()
+        val rightReserve = 84.dp.toPx()
+        val availW = (size.width - textStart - rightReserve).coerceAtLeast(48.dp.toPx())
+        val fittedTitle = TextUtils.ellipsize(
+          job.title.uppercase(),
+          titlePaint,
+          availW,
+          TextUtils.TruncateAt.END,
+        ).toString()
+
+        val alphaInt = (255f * textAlpha).roundToInt().coerceIn(0, 255)
+        titlePaint.color = android.graphics.Color.argb(alphaInt, 248, 250, 252)
+        val titleY = 14.dp.toPx()
+        if (isRetracting) {
+          drawContext.canvas.nativeCanvas.drawText(fittedTitle, textStart, titleY, titlePaint)
+        } else {
+          drawDecrypt(fittedTitle, decryptP, 61 + index * 7, titlePaint, textStart, titleY)
+        }
+
+        val subText = (if (job.failureMessage.isNotBlank()) job.failureMessage else job.lastRunTime.ifBlank { job.ref }).uppercase()
+        val subAlphaInt = (170f * textAlpha).roundToInt().coerceIn(0, 170)
+        subPaint.color = if (job.state == KaggleJobState.ERROR) {
+          android.graphics.Color.argb(alphaInt, 255, 77, 94)
+        } else {
+          android.graphics.Color.argb(subAlphaInt, 203, 213, 225)
+        }
+        val subY = 27.dp.toPx()
+        if (isRetracting) {
+          drawContext.canvas.nativeCanvas.drawText(subText.take(44), textStart, subY, subPaint)
+        } else {
+          drawDecrypt(subText.take(44), decryptP, 89 + index * 11, subPaint, textStart, subY)
+        }
+      },
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     Box(
       modifier = Modifier
-        .size(6.dp)
+        .size(5.dp)
         .alpha(pipAlpha)
         .background(pipColor),
     )
-    Column(modifier = Modifier.weight(1f)) {
+    Spacer(modifier = Modifier.weight(1f))
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.graphicsLayer { alpha = textAlpha },
+    ) {
       Text(
-        text = job.title,
-        color = TextPureWhite,
-        fontFamily = style.fontFamily,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      val sub = if (job.failureMessage.isNotBlank()) job.failureMessage else job.lastRunTime.ifBlank { job.ref }
-      Text(
-        text = sub,
-        color = if (job.state == KaggleJobState.ERROR) CrimsonBright else TextSilver.copy(alpha = 0.72f),
+        text = job.accelerator,
+        color = if (job.accelerator == "CPU") TextSilver.copy(alpha = 0.65f) else accent,
         fontFamily = FontFamily.Monospace,
         fontSize = 8.5.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        text = job.state.badge,
+        color = pipColor,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 8.5.sp,
+        fontWeight = FontWeight.Bold,
       )
     }
-    Spacer(modifier = Modifier.width(4.dp))
-    Text(
-      text = "[${job.accelerator}]",
-      color = if (job.accelerator == "CPU") TextSilver else accent,
-      fontFamily = FontFamily.Monospace,
-      fontSize = 8.5.sp,
-      fontWeight = FontWeight.Bold,
-    )
-    Text(
-      text = job.state.badge,
-      color = pipColor,
-      fontFamily = FontFamily.Monospace,
-      fontSize = 8.5.sp,
-      fontWeight = FontWeight.Bold,
-    )
   }
 }
 
 @Composable
-private fun KaggleChip(
+private fun FramelessActionText(
   text: String,
-  tint: Color,
+  color: Color,
   enabled: Boolean,
   onClick: () -> Unit,
 ) {
-  val style = LocalLauncherStyle.current
-  Box(
+  val interaction = remember { MutableInteractionSource() }
+  Text(
+    text = text,
+    color = if (enabled) color else color.copy(alpha = 0.35f),
+    fontFamily = FontFamily.Monospace,
+    fontSize = 9.sp,
+    fontWeight = FontWeight.Bold,
+    letterSpacing = 1.0.sp,
     modifier = Modifier
-      .background(style.voidBottom.copy(alpha = 0.90f))
-      .border(0.8.dp, tint.copy(alpha = if (enabled) 0.72f else 0.22f))
-      .clickable(enabled = enabled, onClick = onClick)
-      .padding(horizontal = 7.dp, vertical = 4.dp),
-  ) {
-    Text(
-      text = text,
-      color = if (enabled) tint else tint.copy(alpha = 0.4f),
-      fontFamily = FontFamily.Monospace,
-      fontSize = 8.5.sp,
-      fontWeight = FontWeight.Bold,
-    )
-  }
+      .clickable(
+        interactionSource = interaction,
+        indication = null,
+        enabled = enabled,
+        onClick = onClick,
+      )
+      .padding(vertical = 2.dp, horizontal = 2.dp),
+  )
 }
