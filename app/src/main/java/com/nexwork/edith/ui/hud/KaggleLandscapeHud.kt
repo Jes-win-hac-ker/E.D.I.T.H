@@ -5,6 +5,8 @@ import android.graphics.Paint
 import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +15,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,6 +132,15 @@ fun KaggleLandscapeHud(
   var showKeyInput by remember { mutableStateOf(false) }
   var jsonInput by remember { mutableStateOf("") }
   var keyError by remember { mutableStateOf<String?>(null) }
+  var jobsFocused by remember { mutableStateOf(false) }
+
+  LaunchedEffect(visible) {
+    if (!visible) jobsFocused = false
+  }
+
+  BackHandler(enabled = visible && jobsFocused) {
+    jobsFocused = false
+  }
 
   suspend fun refreshNow() {
     val creds = vault.getCredentials()
@@ -194,6 +209,14 @@ fun KaggleLandscapeHud(
       )
 
       Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (jobsFocused) {
+          FramelessActionText(
+            text = "BACK",
+            color = accent,
+            enabled = true,
+            onClick = { jobsFocused = false },
+          )
+        }
         if (snapshot.configured) {
           FramelessActionText(
             text = if (isSyncing) "SYNC..." else "SYNC",
@@ -321,85 +344,113 @@ fun KaggleLandscapeHud(
         }
       }
 
-      if (snapshot.configured) {
-        val gpuRunning = snapshot.jobs.count { it.accelerator == "GPU" && it.state == KaggleJobState.RUNNING }
-        val gpuQueued = snapshot.jobs.count { it.accelerator == "GPU" && it.state == KaggleJobState.QUEUED }
-        val tpuRunning = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.RUNNING }
-        val tpuQueued = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.QUEUED }
+      AnimatedVisibility(
+        visible = snapshot.configured && !jobsFocused,
+        enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(220)),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          val gpuRunning = snapshot.jobs.count { it.accelerator == "GPU" && it.state == KaggleJobState.RUNNING }
+          val gpuQueued = snapshot.jobs.count { it.accelerator == "GPU" && it.state == KaggleJobState.QUEUED }
+          val tpuRunning = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.RUNNING }
+          val tpuQueued = snapshot.jobs.count { it.accelerator == "TPU" && it.state == KaggleJobState.QUEUED }
 
-        val gpuQ = snapshot.gpuQuota
-        val gpuLow = gpuQ != null && gpuQ.remainingHours < 3.0
-        val gpuLabel = if (gpuQ != null) {
-          String.format(Locale.US, "%.1FH / %.0FH REMAINING", gpuQ.remainingHours, gpuQ.limitHours)
-        } else {
-          "$gpuRunning RUNNING · $gpuQueued QUEUED"
-        }
-        KaggleBigOrbitalRail(
-          eyebrow = "KAGGLE.GPU // ACCELERATOR",
-          label = gpuLabel,
-          badge = if (gpuLow) "LOW" else if (gpuRunning > 0) "RUN" else "READY",
-          reveal = reveal,
-          isRetracting = isRetracting,
-          isError = gpuLow,
-          isScanning = gpuRunning > 0,
-          progressFraction = gpuQ?.usedFraction,
-          seedOffset = 17,
-          onClick = {},
-        )
-
-        val tpuQ = snapshot.tpuQuota
-        val tpuLow = tpuQ != null && tpuQ.remainingHours < 3.0
-        val tpuLabel = if (tpuQ != null) {
-          String.format(Locale.US, "%.1FH / %.0FH REMAINING", tpuQ.remainingHours, tpuQ.limitHours)
-        } else {
-          "$tpuRunning RUNNING · $tpuQueued QUEUED"
-        }
-        KaggleBigOrbitalRail(
-          eyebrow = "KAGGLE.TPU // ACCELERATOR",
-          label = tpuLabel,
-          badge = if (tpuLow) "LOW" else if (tpuRunning > 0) "RUN" else "READY",
-          reveal = reveal,
-          isRetracting = isRetracting,
-          isError = tpuLow,
-          isScanning = tpuRunning > 0,
-          progressFraction = tpuQ?.usedFraction,
-          seedOffset = 31,
-          onClick = {},
-        )
-
-        val note = snapshot.error?.let { "FAULT // $it" } ?: snapshot.quotaUnavailableNote
-        if (!note.isNullOrBlank()) {
-          Text(
-            text = note.uppercase(),
-            color = if (snapshot.error != null) CrimsonBright else TextSilver.copy(alpha = 0.62f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            letterSpacing = 0.8.sp,
-            modifier = Modifier.graphicsLayer { alpha = contentAlpha },
+          val gpuQ = snapshot.gpuQuota
+          val gpuLow = gpuQ != null && gpuQ.remainingHours < 3.0
+          val gpuLabel = if (gpuQ != null) {
+            String.format(Locale.US, "%.1FH / %.0FH REMAINING", gpuQ.remainingHours, gpuQ.limitHours)
+          } else {
+            "$gpuRunning RUNNING · $gpuQueued QUEUED"
+          }
+          KaggleBigOrbitalRail(
+            eyebrow = "KAGGLE.GPU // ACCELERATOR",
+            label = gpuLabel,
+            badge = if (gpuLow) "LOW" else if (gpuRunning > 0) "RUN" else "READY",
+            reveal = reveal,
+            isRetracting = isRetracting,
+            isError = gpuLow,
+            isScanning = gpuRunning > 0,
+            progressFraction = gpuQ?.usedFraction,
+            seedOffset = 17,
+            onClick = {},
           )
+
+          val tpuQ = snapshot.tpuQuota
+          val tpuLow = tpuQ != null && tpuQ.remainingHours < 3.0
+          val tpuLabel = if (tpuQ != null) {
+            String.format(Locale.US, "%.1FH / %.0FH REMAINING", tpuQ.remainingHours, tpuQ.limitHours)
+          } else {
+            "$tpuRunning RUNNING · $tpuQueued QUEUED"
+          }
+          KaggleBigOrbitalRail(
+            eyebrow = "KAGGLE.TPU // ACCELERATOR",
+            label = tpuLabel,
+            badge = if (tpuLow) "LOW" else if (tpuRunning > 0) "RUN" else "READY",
+            reveal = reveal,
+            isRetracting = isRetracting,
+            isError = tpuLow,
+            isScanning = tpuRunning > 0,
+            progressFraction = tpuQ?.usedFraction,
+            seedOffset = 31,
+            onClick = {},
+          )
+
+          val note = snapshot.error?.let { "FAULT // $it" } ?: snapshot.quotaUnavailableNote
+          if (!note.isNullOrBlank()) {
+            Text(
+              text = note.uppercase(),
+              color = if (snapshot.error != null) CrimsonBright else TextSilver.copy(alpha = 0.62f),
+              fontFamily = FontFamily.Monospace,
+              fontSize = 9.sp,
+              letterSpacing = 0.8.sp,
+              modifier = Modifier.graphicsLayer { alpha = contentAlpha },
+            )
+          }
         }
       }
 
       val activeJobs = snapshot.jobs.count { it.state == KaggleJobState.RUNNING || it.state == KaggleJobState.QUEUED }
+      val hasJobs = snapshot.configured && snapshot.jobs.isNotEmpty()
       KaggleBigOrbitalRail(
-        eyebrow = "KAGGLE.JOBS // WORKING & PENDING",
+        eyebrow = if (jobsFocused) "KAGGLE.JOBS // FOCUSED STREAM" else "KAGGLE.JOBS // WORKING & PENDING",
         label = when {
           !snapshot.configured -> "AWAITING CREDENTIALS"
           isSyncing && snapshot.jobs.isEmpty() -> "QUERYING KERNELS..."
           snapshot.jobs.isEmpty() -> "NO ACTIVE SESSIONS"
           else -> "$activeJobs ACTIVE · ${snapshot.jobs.size} RECENT"
         },
-        badge = if (activeJobs > 0) "LIVE" else "IDLE",
+        badge = when {
+          jobsFocused -> "HIDE"
+          hasJobs && activeJobs > 0 -> "LIVE+"
+          hasJobs -> "OPEN"
+          else -> "IDLE"
+        },
         reveal = reveal,
         isRetracting = isRetracting,
         isError = false,
         isScanning = activeJobs > 0 || isSyncing,
         progressFraction = null,
         seedOffset = 53,
-        onClick = { if (snapshot.configured && !isSyncing) scope.launch { refreshNow() } },
+        onClick = {
+          when {
+            jobsFocused -> jobsFocused = false
+            hasJobs -> jobsFocused = true
+            snapshot.configured && !isSyncing -> scope.launch { refreshNow() }
+          }
+        },
       )
 
-      if (snapshot.configured && snapshot.jobs.isNotEmpty()) {
+      AnimatedVisibility(
+        visible = jobsFocused && hasJobs,
+        enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(220)),
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f),
+      ) {
         val titlePaint = remember(density, style.canvasBoldTypeface, style.fontScale) {
           TextPaint(
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -418,9 +469,7 @@ fun KaggleLandscapeHud(
         }
 
         LazyColumn(
-          modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
+          modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           itemsIndexed(snapshot.jobs, key = { _, job -> job.ref }) { idx, job ->
