@@ -361,7 +361,7 @@ fun KaggleLandscapeHud(
           val gpuQ = snapshot.gpuQuota
           val gpuLow = gpuQ != null && gpuQ.remainingHours < 3.0
           val gpuLabel = if (gpuQ != null) {
-            String.format(Locale.US, "%.1FH / %.0FH REMAINING", gpuQ.remainingHours, gpuQ.limitHours)
+            String.format(Locale.US, "%.1fH / %.0fH REMAINING", gpuQ.remainingHours, gpuQ.limitHours)
           } else {
             "$gpuRunning RUNNING · $gpuQueued QUEUED"
           }
@@ -381,7 +381,7 @@ fun KaggleLandscapeHud(
           val tpuQ = snapshot.tpuQuota
           val tpuLow = tpuQ != null && tpuQ.remainingHours < 3.0
           val tpuLabel = if (tpuQ != null) {
-            String.format(Locale.US, "%.1FH / %.0FH REMAINING", tpuQ.remainingHours, tpuQ.limitHours)
+            String.format(Locale.US, "%.1fH / %.0fH REMAINING", tpuQ.remainingHours, tpuQ.limitHours)
           } else {
             "$tpuRunning RUNNING · $tpuQueued QUEUED"
           }
