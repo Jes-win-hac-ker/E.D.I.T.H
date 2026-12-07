@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -55,6 +56,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -63,6 +65,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nexwork.edith.ui.hud.HudBatteryReadout
+import com.nexwork.edith.ui.hud.KaggleLandscapeHud
 import com.nexwork.edith.ui.input.PredictionDebugOverlay
 import com.nexwork.edith.ui.input.rememberTouchPredictionCoordinator
 import com.nexwork.edith.ui.input.unpackFirstFloat
@@ -255,6 +258,7 @@ fun MainScreen(
   val consoleOpen = state.isSpotlightSearchOpen || state.isAppBrowseOpen
   val settingsOpen = state.settingsStage != SettingsStage.CLOSED
   val searchOpen = state.isSpotlightSearchOpen
+  val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   var isHudKeyboardVisible by remember { mutableStateOf(false) }
   var useSystemIme by remember { mutableStateOf(false) }
   LaunchedEffect(consoleOpen) {
@@ -681,7 +685,7 @@ fun MainScreen(
 
     // The clock crowns the globe horizon apex after startup assembly completes and the globe rests at horizon.
     val topHudHidden =
-      consoleOpen || settingsOpen || isSettingsMounted || state.isAmbientCentered || !isGlobeAtHorizon || !isStartupComplete
+      isLandscape || consoleOpen || settingsOpen || isSettingsMounted || state.isAmbientCentered || !isGlobeAtHorizon || !isStartupComplete
     val globeApexY = maxHeight * 0.64f
     val clockTop = (globeApexY - 82.dp).coerceAtLeast(66.dp)
     HudClock(
@@ -719,6 +723,11 @@ fun MainScreen(
         .align(Alignment.TopEnd)
         .statusBarsPadding()
         .padding(top = 14.dp, end = 18.dp),
+    )
+
+    KaggleLandscapeHud(
+      visible = isLandscape && !consoleOpen && !settingsOpen && !isSettingsMounted,
+      modifier = Modifier.zIndex(2.5f),
     )
 
 
