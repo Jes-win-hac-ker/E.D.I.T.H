@@ -38,12 +38,13 @@ enum class KaggleJobState(val badge: String) {
 data class KaggleJobItem(
   val ref: String,
   val title: String,
-  val accelerator: String, // GPU, TPU, CPU
+  val accelerator: String, // GPU, TPU, CPU, SCORE
   val state: KaggleJobState,
   val lastRunTime: String,
   val failureMessage: String = "",
+  val customWebUrl: String = "",
 ) {
-  val webUrl: String get() = "https://www.kaggle.com/code/$ref"
+  val webUrl: String get() = customWebUrl.ifEmpty { "https://www.kaggle.com/code/$ref" }
 }
 
 data class KaggleDashboardSnapshot(
@@ -99,7 +100,16 @@ class KaggleClient(
       )
     )
 
-    // Attempt Kaggle accelerator quota lookup if exposed to API-key auth; degrade gracefully if not.
+    val submissionJobs = runCatching { fetchCompetitionSubmissions(authHeader) }.getOrDefault(emptyList())
+
+    val allJobs = (enrichedJobs + submissionJobs).sortedWith(
+      compareBy<KaggleJobItem>(
+        { stateSortPriority(it.state) },
+        { it.title.lowercase() },
+      )
+    )
+
+    // Query real weekly GPU/TPU accelerator quota from /api/v1/kernels/quota.
     val (gpuQuota, tpuQuota, quotaNote) = fetchAcceleratorQuotas(authHeader)
 
     KaggleDashboardSnapshot(
@@ -108,19 +118,33 @@ class KaggleClient(
       gpuQuota = gpuQuota,
       tpuQuota = tpuQuota,
       quotaUnavailableNote = quotaNote,
-      jobs = enrichedJobs,
+      jobs = allJobs,
       lastUpdatedMs = System.currentTimeMillis(),
       error = null,
     )
   }
 
+  private fun fetchCompetitionSubmissions(authHeader: String): List<KaggleJobItem> {
+    val compsJson = getText("$API_BASE/competitions/list?group=entered", authHeader)
+    val slugs = parseEnteredCompetitionSlugs(compsJson).take(6)
+    val items = mutableListOf<KaggleJobItem>()
+    for (slug in slugs) {
+      val subJson = runCatching {
+        getText("$API_BASE/competitions/submissions/list/${enc(slug)}", authHeader)
+      }.getOrNull() ?: continue
+      items += parseCompetitionSubmissionsJson(slug, subJson)
+    }
+    return items
+  }
+
   private fun fetchAcceleratorQuotas(authHeader: String): Triple<AcceleratorQuota?, AcceleratorQuota?, String?> {
-    val body = runCatching { getText("$API_BASE/users/quota", authHeader) }.getOrNull()
+    val body = runCatching { getText("$API_BASE/kernels/quota", authHeader) }.getOrNull()
+      ?: runCatching { getText("$API_BASE/users/quota", authHeader) }.getOrNull()
       ?: runCatching { getText("$API_BASE/accelerators/quota", authHeader) }.getOrNull()
     if (body.isNullOrBlank()) {
-      return Triple(null, null, "Quota API requires web session; showing live GPU/TPU jobs")
+      return Triple(null, null, "Quota API unavailable")
     }
-    return parseQuotaJson(body) ?: Triple(null, null, "Quota format unrecognized; showing live jobs")
+    return parseQuotaJson(body) ?: Triple(null, null, "Quota format unrecognized")
   }
 
   private fun getText(url: String, authHeader: String): String {
@@ -216,23 +240,95 @@ class KaggleClient(
       }.getOrDefault(base)
     }
 
+    fun parseEnteredCompetitionSlugs(rawJson: String): List<String> {
+      val trimmed = rawJson.trim()
+      if (trimmed.isEmpty()) return emptyList()
+      return runCatching {
+        json.parseToJsonElement(trimmed).jsonArray.mapNotNull { elem ->
+          val obj = elem.jsonObject
+          val rawUrl = obj["urlNullable"]?.jsonPrimitive?.contentOrNull
+            ?: obj["ref"]?.jsonPrimitive?.contentOrNull
+            ?: return@mapNotNull null
+          rawUrl.trimEnd('/').substringAfterLast('/').takeIf { it.isNotEmpty() }
+        }.distinct()
+      }.getOrDefault(emptyList())
+    }
+
+    fun parseCompetitionSubmissionsJson(competitionSlug: String, rawJson: String): List<KaggleJobItem> {
+      val trimmed = rawJson.trim()
+      if (trimmed.isEmpty()) return emptyList()
+      return runCatching {
+        val arr = json.parseToJsonElement(trimmed).jsonArray
+        // Keep all active/scoring submissions plus the single most recent completed/failed one per competition.
+        val parsed = arr.mapIndexedNotNull { idx, elem ->
+          val obj = elem.jsonObject
+          val refId = obj["ref"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          if (refId.isEmpty()) return@mapIndexedNotNull null
+          val statusStr = obj["status"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().lowercase()
+          val state = when (statusStr) {
+            "pending", "running", "scoring" -> KaggleJobState.RUNNING
+            "error", "failed" -> KaggleJobState.ERROR
+            "complete", "completed" -> KaggleJobState.COMPLETE
+            else -> KaggleJobState.UNKNOWN
+          }
+          if (state != KaggleJobState.RUNNING && idx > 0) return@mapIndexedNotNull null
+          val desc = obj["description"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.ifEmpty { null }
+            ?: obj["descriptionNullable"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+            ?: obj["fileName"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+            ?: "Submission #$refId"
+          val date = obj["date"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          val err = obj["errorDescription"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          val score = obj["publicScore"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          val titlePrefix = competitionSlug.replace('-', ' ').uppercase()
+          val title = if (score.isNotEmpty()) "$titlePrefix ($score) // $desc" else "$titlePrefix // $desc"
+          val rawPath = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+          val webUrl = if (rawPath.startsWith("/")) {
+            "https://www.kaggle.com$rawPath"
+          } else {
+            "https://www.kaggle.com/competitions/$competitionSlug/submissions"
+          }
+          KaggleJobItem(
+            ref = "sub/$competitionSlug/$refId",
+            title = title,
+            accelerator = "SCORE",
+            state = state,
+            lastRunTime = formatShortTimestamp(date),
+            failureMessage = err,
+            customWebUrl = webUrl,
+          )
+        }
+        parsed
+      }.getOrDefault(emptyList())
+    }
+
+    private fun parseDurationHours(obj: JsonObject, durationKey: String, hoursKey: String, altHoursKey: String, defaultHours: Double? = null): Double? {
+      obj[hoursKey]?.jsonPrimitive?.doubleOrNull?.let { return it }
+      obj[altHoursKey]?.jsonPrimitive?.doubleOrNull?.let { return it }
+      val elem = obj[durationKey] ?: return defaultHours
+      if (elem is JsonObject) {
+        val sec = elem["seconds"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val nanos = elem["nanos"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        return (sec + nanos / 1_000_000_000.0) / 3600.0
+      }
+      val str = elem.jsonPrimitive.contentOrNull?.trim()?.removeSuffix("s")?.toDoubleOrNull()
+      if (str != null) return str / 3600.0
+      return defaultHours
+    }
+
     fun parseQuotaJson(rawJson: String): Triple<AcceleratorQuota?, AcceleratorQuota?, String?>? {
       return runCatching {
-        val obj = json.parseToJsonElement(rawJson).jsonObject
-        val gpuObj = obj["gpu"]?.jsonObject ?: obj["gpuQuota"]?.jsonObject
-        val tpuObj = obj["tpu"]?.jsonObject ?: obj["tpuQuota"]?.jsonObject
+        val obj = json.parseToJsonElement(rawJson.trim()).jsonObject
+        val gpuObj = obj["gpuQuota"]?.jsonObject ?: obj["gpu"]?.jsonObject
+        val tpuObj = obj["tpuQuota"]?.jsonObject ?: obj["tpu"]?.jsonObject
         val gpu = gpuObj?.let {
-          val used = it["usedHours"]?.jsonPrimitive?.doubleOrNull
-            ?: it["used"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-          val limit = it["limitHours"]?.jsonPrimitive?.doubleOrNull
-            ?: it["limit"]?.jsonPrimitive?.doubleOrNull ?: 30.0
+          val used = parseDurationHours(it, "timeUsed", "usedHours", "used", 0.0) ?: 0.0
+          val limit = parseDurationHours(it, "totalTimeAllowed", "limitHours", "limit", 30.0) ?: 30.0
           AcceleratorQuota("GPU", used, limit)
         }
         val tpu = tpuObj?.let {
-          val used = it["usedHours"]?.jsonPrimitive?.doubleOrNull
-            ?: it["used"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-          val limit = it["limitHours"]?.jsonPrimitive?.doubleOrNull
-            ?: it["limit"]?.jsonPrimitive?.doubleOrNull ?: 20.0
+          val used = parseDurationHours(it, "timeUsed", "usedHours", "used", 0.0) ?: 0.0
+          val limit = parseDurationHours(it, "totalTimeAllowed", "limitHours", "limit", 20.0) ?: 20.0
           AcceleratorQuota("TPU", used, limit)
         }
         if (gpu == null && tpu == null) null else Triple(gpu, tpu, null)

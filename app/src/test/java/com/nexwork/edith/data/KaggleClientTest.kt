@@ -80,4 +80,62 @@ class KaggleClientTest {
     val url = KaggleClient.buildKernelsListUrl("alice")
     assertEquals("https://www.kaggle.com/api/v1/kernels/list?user=alice&sortBy=dateRun&pageSize=12", url)
   }
+
+  @Test
+  fun parseQuotaJson_parsesKaggleProtobufDurationObjects() {
+    val sample = """
+      {
+        "quotaRefreshTime": "2026-12-12T00:00:00Z",
+        "gpuQuota": {
+          "timeUsed": {"seconds": 54000, "nanos": 0},
+          "totalTimeAllowed": {"seconds": 162000, "nanos": 0}
+        },
+        "tpuQuota": {
+          "timeUsed": {"seconds": 0, "nanos": 0},
+          "totalTimeAllowed": {"seconds": 72000, "nanos": 0}
+        }
+      }
+    """.trimIndent()
+
+    val parsed = KaggleClient.parseQuotaJson(sample)
+    assertNotNull(parsed)
+    val (gpu, tpu, note) = parsed!!
+    assertNull(note)
+    assertEquals(15.0, gpu!!.usedHours, 0.01)
+    assertEquals(45.0, gpu.limitHours, 0.01)
+    assertEquals(30.0, gpu.remainingHours, 0.01)
+
+    assertEquals(0.0, tpu!!.usedHours, 0.01)
+    assertEquals(20.0, tpu.limitHours, 0.01)
+    assertEquals(20.0, tpu.remainingHours, 0.01)
+  }
+
+  @Test
+  fun parseCompetitionSubmissionsJson_marksPendingScoringAsRunning() {
+    val sample = """
+      [
+        {
+          "ref": 59474437,
+          "description": "GGA Prototype v14",
+          "status": "pending",
+          "date": "2026-12-07T04:25:26.307Z",
+          "url": "/code/alice/gga-prototype-v14?scriptVersionId=379216920"
+        },
+        {
+          "ref": 59470000,
+          "description": "Older complete",
+          "status": "complete",
+          "publicScore": "0.125",
+          "date": "2026-12-06T12:00:00Z",
+          "url": "/code/alice/gga-v11"
+        }
+      ]
+    """.trimIndent()
+
+    val jobs = KaggleClient.parseCompetitionSubmissionsJson("generalist-gaming-agent", sample)
+    assertEquals(1, jobs.size)
+    assertEquals(KaggleJobState.RUNNING, jobs[0].state)
+    assertEquals("SCORE", jobs[0].accelerator)
+    assertEquals("https://www.kaggle.com/code/alice/gga-prototype-v14?scriptVersionId=379216920", jobs[0].webUrl)
+  }
 }
