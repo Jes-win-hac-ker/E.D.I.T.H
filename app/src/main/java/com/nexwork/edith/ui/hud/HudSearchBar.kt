@@ -218,7 +218,7 @@ fun HudSearchBar(
   if (!mounted) return
 
   val scanTransition = rememberInfiniteTransition(label = "searchArcScan")
-  val scanSweep by scanTransition.animateFloat(
+  val scanSweepState = scanTransition.animateFloat(
     initialValue = -1f,
     targetValue = 1f,
     animationSpec = infiniteRepeatable(
@@ -349,7 +349,7 @@ fun HudSearchBar(
                 drawCircle(Color.White.copy(alpha = 0.92f * arcAlpha), 1.4f.dp.toPx(), Offset(rx, ty))
               } else if (trace >= 0.985f && !isDismissing) {
                 // Travelling telemetry dot gliding smoothly along the inverted orbital arc
-                val sweepTheta = scanSweep * maxTheta * 0.88f
+                val sweepTheta = scanSweepState.value * maxTheta * 0.88f
                 val sx = cx + arcRadius * sin(sweepTheta)
                 val sy = arcCenterY - arcRadius * cos(sweepTheta)
                 val dotAlpha = if (typing) 0.88f else 0.45f

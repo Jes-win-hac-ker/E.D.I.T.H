@@ -43,25 +43,29 @@ fun HudBatteryReadout(
     exit = fadeOut(tween(180)),
     modifier = modifier,
   ) {
-    val pulseTransition = rememberInfiniteTransition(label = "hudBatteryCirclePulse")
-    val chargeAlpha by pulseTransition.animateFloat(
-      initialValue = 0.32f,
-      targetValue = 1.0f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 850),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "hudBatteryCircleAlpha",
-    )
+    val chargeAlphaState = if (isCharging) {
+      val pulseTransition = rememberInfiniteTransition(label = "hudBatteryCirclePulse")
+      pulseTransition.animateFloat(
+        initialValue = 0.32f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+          animation = tween(durationMillis = 850),
+          repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hudBatteryCircleAlpha",
+      )
+    } else {
+      null
+    }
 
     val activeColor = when {
       isLow -> CrimsonBright
       isCharging -> style.accent
       else -> style.accent.copy(alpha = 0.88f)
     }
-    val activeAlpha = if (isCharging) chargeAlpha else 1f
 
     Canvas(modifier = Modifier.size(16.dp)) {
+      val activeAlpha = chargeAlphaState?.value ?: 1f
       val strokePx = 1.8.dp.toPx()
       val inset = strokePx * 0.5f
       val arcSize = Size(size.width - strokePx, size.height - strokePx)

@@ -44,12 +44,17 @@ internal fun Drawable.toImageBitmap(maxPx: Int = MAX_ICON_PX): ImageBitmap? {
       val (w, h) = computeScaledDimensions(bitmap.width, bitmap.height, maxPx)
       return Bitmap.createScaledBitmap(bitmap, w, h, true).asImageBitmap()
     }
-    val (w, h) = computeScaledDimensions(intrinsicWidth, intrinsicHeight, maxPx)
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
-    bmp.asImageBitmap()
+    // Clone via constantState when available so off-thread warmAppIcons() never races with UI draws
+    // on shared AdaptiveIconDrawable/LayerDrawable internal SkCanvas state.
+    val safeDrawable = constantState?.newDrawable()?.mutate() ?: this
+    synchronized(safeDrawable) {
+      val (w, h) = computeScaledDimensions(safeDrawable.intrinsicWidth, safeDrawable.intrinsicHeight, maxPx)
+      val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(bmp)
+      safeDrawable.setBounds(0, 0, canvas.width, canvas.height)
+      safeDrawable.draw(canvas)
+      bmp.asImageBitmap()
+    }
   } catch (_: Throwable) {
     null
   }

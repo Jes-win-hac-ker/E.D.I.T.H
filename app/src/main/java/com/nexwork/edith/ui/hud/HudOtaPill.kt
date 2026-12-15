@@ -208,22 +208,26 @@ fun HudTelemetryRail(
   val styleState = rememberUpdatedState(launcherStyle)
   val accentColor = rememberUpdatedState(launcherStyle.accent)
 
-  val animatedProgress by animateFloatAsState(
+  val animatedProgressState = animateFloatAsState(
     targetValue = (progressFraction ?: 0f).coerceIn(0f, 1f),
     animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
     label = "hudRailProgress",
   )
 
-  val sweepTransition = rememberInfiniteTransition(label = "hudRailSweep")
-  val sweepPhase by sweepTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "hudRailSweepPhase",
-  )
+  val sweepPhaseState = if (isScanning && progressFraction == null) {
+    val sweepTransition = rememberInfiniteTransition(label = "hudRailSweep")
+    sweepTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "hudRailSweepPhase",
+    )
+  } else {
+    null
+  }
 
   val eyebrowPaint = remember(density, launcherStyle.telemetryTypeface, launcherStyle.fontScale) {
     monoPaint(density, 7.5f, 1.1f, Paint.Align.LEFT, 180, launcherStyle.telemetryTypeface, launcherStyle.fontScale)
@@ -318,7 +322,7 @@ fun HudTelemetryRail(
             drawCircle(Color.White.copy(alpha = 0.92f * lineAlpha), 1.4f.dp.toPx(), Offset(rightX, baselineY))
           } else if (progressFraction != null && trace >= 0.985f) {
             // Left-to-right laser progress bar
-            val fillX = (size.width * animatedProgress).coerceAtLeast(2.dp.toPx())
+            val fillX = (size.width * animatedProgressState.value).coerceAtLeast(2.dp.toPx())
             drawLine(
               color = activeAccent.copy(alpha = lineAlpha),
               start = Offset(0f, baselineY),
@@ -330,7 +334,7 @@ fun HudTelemetryRail(
             drawCircle(TextPureWhite.copy(alpha = 0.95f * lineAlpha), 1.5f.dp.toPx(), Offset(fillX, baselineY))
           } else if (isScanning && trace >= 0.985f) {
             // Sweeping laser pulse along the baseline during scan/apply
-            val pulseCenter = size.width * sweepPhase
+            val pulseCenter = size.width * (sweepPhaseState?.value ?: 0f)
             val pulseHalf = size.width * 0.14f
             val pStart = (pulseCenter - pulseHalf).coerceIn(0f, size.width)
             val pEnd = (pulseCenter + pulseHalf).coerceAtInCompat(0f, size.width)

@@ -161,16 +161,23 @@ fun KaggleLandscapeHud(
     }
   }
 
-  val pulseTransition = rememberInfiniteTransition(label = "kaggleOrbitalPulse")
-  val runPulse by pulseTransition.animateFloat(
-    initialValue = 0.35f,
-    targetValue = 1.0f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 800),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "kaggleOrbitalAlpha",
-  )
+  val hasRunningJobs = remember(snapshot.jobs) {
+    snapshot.jobs.any { it.state == KaggleJobState.RUNNING }
+  }
+  val runPulseState = if (hasRunningJobs && jobsFocused) {
+    val pulseTransition = rememberInfiniteTransition(label = "kaggleOrbitalPulse")
+    pulseTransition.animateFloat(
+      initialValue = 0.35f,
+      targetValue = 1.0f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 800),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "kaggleOrbitalAlpha",
+    )
+  } else {
+    null
+  }
 
   val reveal = revealAnim.value
   val contentAlpha = if (isRetracting) {
@@ -478,7 +485,7 @@ fun KaggleLandscapeHud(
               index = idx,
               reveal = reveal,
               isRetracting = isRetracting,
-              runPulse = runPulse,
+              runPulse = runPulseState?.value ?: 1f,
               accent = accent,
               warnAccent = style.semanticWarn,
               lineAccent = style.graphicAccent,
@@ -517,16 +524,20 @@ private fun KaggleBigOrbitalRail(
   val style = LocalLauncherStyle.current
   val accent = style.accent
 
-  val sweepTransition = rememberInfiniteTransition(label = "kaggleBigSweep$seedOffset")
-  val sweepPhase by sweepTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "kaggleBigSweepPhase$seedOffset",
-  )
+  val sweepPhaseState = if (isScanning && progressFraction == null) {
+    val sweepTransition = rememberInfiniteTransition(label = "kaggleBigSweep$seedOffset")
+    sweepTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "kaggleBigSweepPhase$seedOffset",
+    )
+  } else {
+    null
+  }
 
   val eyebrowPaint = remember(density, style.telemetryTypeface, style.fontScale) {
     Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -612,7 +623,7 @@ private fun KaggleBigOrbitalRail(
             drawCircle(accent.copy(alpha = 0.40f * lineAlpha), 4.5.dp.toPx(), Offset(fillX, baselineY))
             drawCircle(TextPureWhite.copy(alpha = 0.95f * lineAlpha), 1.6.dp.toPx(), Offset(fillX, baselineY))
           } else if (isScanning && trace >= 0.985f) {
-            val pulseCenter = size.width * sweepPhase
+            val pulseCenter = size.width * (sweepPhaseState?.value ?: 0f)
             val pulseHalf = size.width * 0.14f
             drawLine(
               color = accent.copy(alpha = 0.9f * lineAlpha),

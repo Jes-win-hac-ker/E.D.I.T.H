@@ -1,9 +1,13 @@
 package com.nexwork.edith.data
 
+import androidx.compose.runtime.Immutable
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -18,6 +22,7 @@ import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+@Immutable
 data class AcceleratorQuota(
   val label: String,
   val usedHours: Double,
@@ -35,6 +40,7 @@ enum class KaggleJobState(val badge: String) {
   UNKNOWN("IDLE"),
 }
 
+@Immutable
 data class KaggleJobItem(
   val ref: String,
   val title: String,
@@ -47,6 +53,7 @@ data class KaggleJobItem(
   val webUrl: String get() = customWebUrl.ifEmpty { "https://www.kaggle.com/code/$ref" }
 }
 
+@Immutable
 data class KaggleDashboardSnapshot(
   val configured: Boolean = false,
   val username: String = "",
@@ -66,75 +73,86 @@ class KaggleClient(
 ) {
 
   suspend fun fetchDashboard(creds: KaggleCredentials): KaggleDashboardSnapshot = withContext(Dispatchers.IO) {
-    val authHeader = buildAuthHeader(creds)
-    val listResult = runCatching {
-      val listJson = getText(buildKernelsListUrl(creds.username), authHeader)
-      parseKernelsListJson(listJson)
-    }
+    coroutineScope {
+      val authHeader = buildAuthHeader(creds)
+      val listDeferred = async {
+        runCatching {
+          val listJson = getText(buildKernelsListUrl(creds.username), authHeader)
+          parseKernelsListJson(listJson)
+        }
+      }
+      val submissionsDeferred = async {
+        runCatching { fetchCompetitionSubmissions(authHeader) }.getOrDefault(emptyList())
+      }
+      val quotaDeferred = async {
+        fetchAcceleratorQuotas(authHeader)
+      }
 
-    if (listResult.isFailure) {
-      val msg = listResult.exceptionOrNull()?.message ?: "Kaggle request failed"
-      return@withContext KaggleDashboardSnapshot(
+      val listResult = listDeferred.await()
+      if (listResult.isFailure) {
+        val msg = listResult.exceptionOrNull()?.message ?: "Kaggle request failed"
+        val (gpuQuota, tpuQuota, quotaNote) = quotaDeferred.await()
+        return@coroutineScope KaggleDashboardSnapshot(
+          configured = true,
+          username = creds.username,
+          gpuQuota = gpuQuota,
+          tpuQuota = tpuQuota,
+          quotaUnavailableNote = quotaNote,
+          jobs = submissionsDeferred.await(),
+          lastUpdatedMs = System.currentTimeMillis(),
+          error = msg,
+        )
+      }
+
+      val rawJobs = listResult.getOrDefault(emptyList())
+      // Fan out live run status queries for the top 6 most recent kernels in parallel.
+      val enrichedJobs = rawJobs.mapIndexed { idx, job ->
+        if (idx >= 6 || !job.ref.contains('/')) {
+          async { job }
+        } else {
+          async {
+            val parts = job.ref.split('/', limit = 2)
+            val statusUrl = "$API_BASE/kernels/status?userName=${enc(parts[0])}&kernelSlug=${enc(parts[1])}"
+            val statusRes = runCatching { getText(statusUrl, authHeader) }.getOrNull()
+            if (statusRes != null) applyKernelStatus(job, statusRes) else job
+          }
+        }
+      }.awaitAll()
+
+      val submissionJobs = submissionsDeferred.await()
+      val (gpuQuota, tpuQuota, quotaNote) = quotaDeferred.await()
+
+      val allJobs = (enrichedJobs + submissionJobs).sortedWith(
+        compareBy<KaggleJobItem>(
+          { stateSortPriority(it.state) },
+          { it.title.lowercase() },
+        )
+      )
+
+      KaggleDashboardSnapshot(
         configured = true,
         username = creds.username,
+        gpuQuota = gpuQuota,
+        tpuQuota = tpuQuota,
+        quotaUnavailableNote = quotaNote,
+        jobs = allJobs,
         lastUpdatedMs = System.currentTimeMillis(),
-        error = msg,
+        error = null,
       )
     }
-
-    val rawJobs = listResult.getOrDefault(emptyList())
-    // Query live run status for the top 6 most recent kernels so running/queued states are up-to-date.
-    val enrichedJobs = rawJobs.mapIndexed { idx, job ->
-      if (idx >= 6 || !job.ref.contains('/')) {
-        job
-      } else {
-        val parts = job.ref.split('/', limit = 2)
-        val statusUrl = "$API_BASE/kernels/status?userName=${enc(parts[0])}&kernelSlug=${enc(parts[1])}"
-        val statusRes = runCatching { getText(statusUrl, authHeader) }.getOrNull()
-        if (statusRes != null) applyKernelStatus(job, statusRes) else job
-      }
-    }.sortedWith(
-      compareBy<KaggleJobItem>(
-        { stateSortPriority(it.state) },
-        { it.title.lowercase() },
-      )
-    )
-
-    val submissionJobs = runCatching { fetchCompetitionSubmissions(authHeader) }.getOrDefault(emptyList())
-
-    val allJobs = (enrichedJobs + submissionJobs).sortedWith(
-      compareBy<KaggleJobItem>(
-        { stateSortPriority(it.state) },
-        { it.title.lowercase() },
-      )
-    )
-
-    // Query real weekly GPU/TPU accelerator quota from /api/v1/kernels/quota.
-    val (gpuQuota, tpuQuota, quotaNote) = fetchAcceleratorQuotas(authHeader)
-
-    KaggleDashboardSnapshot(
-      configured = true,
-      username = creds.username,
-      gpuQuota = gpuQuota,
-      tpuQuota = tpuQuota,
-      quotaUnavailableNote = quotaNote,
-      jobs = allJobs,
-      lastUpdatedMs = System.currentTimeMillis(),
-      error = null,
-    )
   }
 
-  private fun fetchCompetitionSubmissions(authHeader: String): List<KaggleJobItem> {
+  private suspend fun fetchCompetitionSubmissions(authHeader: String): List<KaggleJobItem> = coroutineScope {
     val compsJson = getText("$API_BASE/competitions/list?group=entered", authHeader)
     val slugs = parseEnteredCompetitionSlugs(compsJson).take(6)
-    val items = mutableListOf<KaggleJobItem>()
-    for (slug in slugs) {
-      val subJson = runCatching {
-        getText("$API_BASE/competitions/submissions/list/${enc(slug)}", authHeader)
-      }.getOrNull() ?: continue
-      items += parseCompetitionSubmissionsJson(slug, subJson)
-    }
-    return items
+    slugs.map { slug ->
+      async {
+        val subJson = runCatching {
+          getText("$API_BASE/competitions/submissions/list/${enc(slug)}", authHeader)
+        }.getOrNull() ?: return@async emptyList()
+        parseCompetitionSubmissionsJson(slug, subJson)
+      }
+    }.awaitAll().flatten()
   }
 
   private fun fetchAcceleratorQuotas(authHeader: String): Triple<AcceleratorQuota?, AcceleratorQuota?, String?> {

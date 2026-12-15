@@ -2,7 +2,9 @@ package com.nexwork.edith.model
 
 import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Drawable
+import androidx.compose.runtime.Immutable
 
+@Immutable
 data class AppEntry(
   val label: String,
   val packageName: String,
@@ -20,6 +22,7 @@ data class AppEntry(
 }
 
 /** On-device storage split for one package, from StorageStatsManager. */
+@Immutable
 data class AppFootprint(
   val appBytes: Long,
   val dataBytes: Long,
@@ -35,6 +38,7 @@ enum class WeatherCondition(val label: String, val tempCelsius: Int) {  PARTLY_C
 }
 
 /** Live weather reading resolved from IP geolocation + Open-Meteo or restored from cache. */
+@Immutable
 data class LiveWeather(
   val label: String,
   val tempCelsius: Int,
@@ -43,6 +47,7 @@ data class LiveWeather(
   val isLive: Boolean = false,
 )
 
+@Immutable
 data class DeviceTelemetry(
   val batteryPct: Int = 84,
   val isCharging: Boolean = false,
@@ -113,6 +118,7 @@ enum class LauncherSettingsSection(val title: String, val tag: String) {
   PERMS_OTA("PERMS & OTA", "SYSTEM"),
 }
 
+@Immutable
 data class LauncherSettingsConfig(
   val accentPreset: LauncherAccentPreset = LauncherAccentPreset.ICE_CYAN,
   val hudIntensity: HudIntensityPreset = HudIntensityPreset.TACTICAL,
