@@ -7,8 +7,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.SystemClock
-import android.view.OrientationEventListener
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
@@ -262,27 +265,36 @@ fun MainScreen(
   val searchOpen = state.isSpotlightSearchOpen
   var landscapeRotationDeg by remember { mutableStateOf(0f) }
   var lastLandscapeRotDeg by remember { mutableStateOf(90f) }
+  val orientationFilter = remember { LandscapeOrientationFilter() }
   DisposableEffect(context, isResumed) {
-    val listener = object : OrientationEventListener(context) {
-      override fun onOrientationChanged(orientation: Int) {
-        if (orientation == ORIENTATION_UNKNOWN) return
-        val next = when {
-          orientation in 235..305 -> 90f
-          orientation in 55..125 -> -90f
-          orientation <= 35 || orientation >= 325 -> 0f
-          else -> return
-        }
+    if (!isResumed) {
+      return@DisposableEffect onDispose {}
+    }
+    val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    val gravitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+      ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    if (sensorManager == null || gravitySensor == null) {
+      return@DisposableEffect onDispose {}
+    }
+    val listener = object : SensorEventListener {
+      override fun onSensorChanged(event: SensorEvent) {
+        val next = orientationFilter.onGravitySample(
+          gx = event.values[0],
+          gy = event.values[1],
+          gz = event.values[2],
+          nowMs = SystemClock.uptimeMillis(),
+        )
         if (next != 0f) lastLandscapeRotDeg = next
         if (landscapeRotationDeg != next) {
           landscapeRotationDeg = next
         }
       }
+
+      override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
-    if (isResumed && listener.canDetectOrientation()) {
-      listener.enable()
-    }
+    sensorManager.registerListener(listener, gravitySensor, SensorManager.SENSOR_DELAY_UI)
     onDispose {
-      listener.disable()
+      sensorManager.unregisterListener(listener)
     }
   }
   val isLandscape = landscapeRotationDeg != 0f
