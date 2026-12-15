@@ -9,7 +9,7 @@ import org.junit.Test
 class HudSettingsChoreographyTest {
 
   @Test
-  fun rootBranchSpecs_launcherBuilt_shizukuStandby() {
+  fun rootBranchSpecs_launcherAndShizukuBuilt() {
     assertEquals(2, ROOT_BRANCH_SPECS.size)
 
     val left = ROOT_BRANCH_SPECS[0]
@@ -19,7 +19,7 @@ class HudSettingsChoreographyTest {
     assertTrue(left.isBuilt)
 
     assertEquals(SettingsStage.SHIZUKU_PLACEHOLDER, right.stage)
-    assertFalse("Standby SHIZUKU branch must remain dim", right.isBuilt)
+    assertTrue("SHIZUKU branch is built", right.isBuilt)
   }
 
   @Test

@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nexwork.edith.model.LauncherSettingsSection
 import com.nexwork.edith.model.SettingsStage
+import com.nexwork.edith.model.ShizukuSettingsSection
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -49,10 +50,10 @@ val ROOT_BRANCH_SPECS: List<RootBranchSpec> = listOf(
   ),
   RootBranchSpec(
     index = 1,
-    eyebrow = "02 // STANDBY",
+    eyebrow = "02 // UID 2000",
     title = "SHIZUKU",
     stage = SettingsStage.SHIZUKU_PLACEHOLDER,
-    isBuilt = false,
+    isBuilt = true,
   ),
 )
 
@@ -140,6 +141,9 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
   var retainedLauncherSection by mutableStateOf<LauncherSettingsSection?>(null)
     internal set
 
+  var retainedShizukuSection by mutableStateOf<ShizukuSettingsSection?>(null)
+    internal set
+
   val isRootAboveGlobe: Boolean
     get() = HudSettingsGateChecker.shouldPlaceRootAboveGlobe(
       targetStage = targetStage,
@@ -157,6 +161,7 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
   suspend fun driveTo(
     stage: SettingsStage,
     selectedLauncherSection: LauncherSettingsSection?,
+    selectedShizukuSection: ShizukuSettingsSection? = null,
   ) {
     targetStage = stage
 
@@ -224,9 +229,11 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
 
     retainedOverlayStage = stage
     if (stage != SettingsStage.LAUNCHER_TREE) retainedLauncherSection = null
+    if (stage != SettingsStage.SHIZUKU_PLACEHOLDER) retainedShizukuSection = null
 
     val targetLauncher = if (stage == SettingsStage.LAUNCHER_TREE) selectedLauncherSection else null
-    val changingDetail = targetLauncher != retainedLauncherSection
+    val targetShizuku = if (stage == SettingsStage.SHIZUKU_PLACEHOLDER) selectedShizukuSection else null
+    val changingDetail = targetLauncher != retainedLauncherSection || targetShizuku != retainedShizukuSection
 
     // If user backed out of Stage 3 -> Stage 2 or switched branches, unwind previous detail first.
     if (changingDetail && detailCardAnim.value > HudSettingsGateChecker.ZERO_EPSILON) {
@@ -236,16 +243,21 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
       if (targetLauncher == null) {
         retainedLauncherSection = null
       }
+      if (targetShizuku == null) {
+        retainedShizukuSection = null
+      }
     }
 
     if (branchTreeAnim.value < 0.999f) {
       animateUp(branchTreeAnim, BRANCH_ENTER_DURATION_MS)
     }
 
-    if (targetLauncher != null &&
+    val hasTargetDetail = targetLauncher != null || targetShizuku != null
+    if (hasTargetDetail &&
       HudSettingsGateChecker.canLaunchDetailCard(branchTreeAnim.value)
     ) {
-      retainedLauncherSection = targetLauncher
+      if (targetLauncher != null) retainedLauncherSection = targetLauncher
+      if (targetShizuku != null) retainedShizukuSection = targetShizuku
       if (detailCardAnim.value < 0.999f) {
         animateUp(detailCardAnim, DETAIL_ENTER_DURATION_MS)
       }
@@ -258,6 +270,7 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
     }
     detailCardAnim.snapTo(0f)
     retainedLauncherSection = null
+    retainedShizukuSection = null
 
     if (branchTreeAnim.value > HudSettingsGateChecker.ZERO_EPSILON) {
       animateDown(branchTreeAnim, BRANCH_EXIT_DURATION_MS)
@@ -271,6 +284,7 @@ class HudSettingsChoreographyController(initialStage: SettingsStage) {
     collapseAnim.snapTo(0f)
     rootAnim.snapTo(0f)
     retainedLauncherSection = null
+    retainedShizukuSection = null
     retainedOverlayStage = SettingsStage.CLOSED
   }
 
@@ -295,15 +309,17 @@ fun BindHudSettingsChoreography(
   choreographer: HudSettingsChoreographyController,
   stage: SettingsStage,
   selectedSection: LauncherSettingsSection?,
+  selectedShizukuSection: ShizukuSettingsSection? = null,
   onMountedChange: (Boolean) -> Unit,
 ) {
   LaunchedEffect(choreographer.mounted) {
     onMountedChange(choreographer.mounted)
   }
-  LaunchedEffect(stage, selectedSection) {
+  LaunchedEffect(stage, selectedSection, selectedShizukuSection) {
     choreographer.driveTo(
       stage = stage,
       selectedLauncherSection = selectedSection,
+      selectedShizukuSection = selectedShizukuSection,
     )
   }
 }

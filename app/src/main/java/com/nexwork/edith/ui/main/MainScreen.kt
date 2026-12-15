@@ -143,6 +143,7 @@ fun MainScreen(
     choreographer = settingsChoreographer,
     stage = state.settingsStage,
     selectedSection = state.selectedSettingsSection,
+    selectedShizukuSection = state.selectedShizukuSection,
     onMountedChange = { isSettingsMounted = it },
   )
   var clockRedrawSignal by remember { mutableIntStateOf(0) }
@@ -856,6 +857,8 @@ fun MainScreen(
       shizukuAuthorized = state.shizukuControlAuthorized,
       monetUiState = state.monetUiState,
       lockscreenTuner = state.lockscreenTuner,
+      selectedShizukuSection = state.selectedShizukuSection,
+      onSelectShizukuSection = viewModel::selectShizukuSetting,
       onRequestOrOpenShizuku = viewModel::requestOrOpenShizuku,
       onAutoGrantPermissions = viewModel::autoGrantPermissionsViaShizuku,
       onRefreshShizuku = viewModel::refreshShizukuBridge,
@@ -863,8 +866,11 @@ fun MainScreen(
       onResetMonet = viewModel::resetMonetToDefault,
       onOpenLiveWallpaper = viewModel::openLiveWallpaperPicker,
       onToggleLockClockStyle = viewModel::toggleLockscreenDoubleLineClock,
-      onCycleLockFont = viewModel::cycleLockscreenFont,
+      onSelectLockFont = viewModel::selectLockscreenFont,
       onToggleLockMinimalNotifs = viewModel::toggleLockscreenMinimalNotifs,
+      onToggleQuickWifi = viewModel::toggleQuickWifi,
+      onToggleQuickBluetooth = viewModel::toggleQuickBluetooth,
+      onToggleQuickDnd = viewModel::toggleQuickDnd,
       choreographer = settingsChoreographer,
       modifier = Modifier.zIndex(3f),
     )

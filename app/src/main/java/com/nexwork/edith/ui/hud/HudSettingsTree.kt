@@ -75,6 +75,7 @@ import com.nexwork.edith.data.LockscreenTunerState
 import com.nexwork.edith.data.MonetStatus
 import com.nexwork.edith.data.MonetUiState
 import com.nexwork.edith.data.OtaState
+import com.nexwork.edith.data.ShizukuControlManager
 import com.nexwork.edith.model.DeviceTelemetry
 import com.nexwork.edith.model.HudFontScope
 import com.nexwork.edith.model.HudIntensityPreset
@@ -84,6 +85,7 @@ import com.nexwork.edith.model.LauncherSettingsConfig
 import com.nexwork.edith.model.LauncherSettingsSection
 import com.nexwork.edith.model.LiveWeather
 import com.nexwork.edith.model.SettingsStage
+import com.nexwork.edith.model.ShizukuSettingsSection
 import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LauncherStyleTokens
 import com.nexwork.edith.theme.LocalLauncherStyle
@@ -501,6 +503,8 @@ fun HudSettingsOverlayLayer(
   shizukuAuthorized: Boolean = false,
   monetUiState: MonetUiState = MonetUiState(),
   lockscreenTuner: LockscreenTunerState = LockscreenTunerState(),
+  selectedShizukuSection: ShizukuSettingsSection? = null,
+  onSelectShizukuSection: (ShizukuSettingsSection?) -> Unit = {},
   onRequestOrOpenShizuku: () -> Unit = {},
   onAutoGrantPermissions: () -> Unit = {},
   onRefreshShizuku: () -> Unit = {},
@@ -508,8 +512,11 @@ fun HudSettingsOverlayLayer(
   onResetMonet: () -> Unit = {},
   onOpenLiveWallpaper: () -> Unit = {},
   onToggleLockClockStyle: () -> Unit = {},
-  onCycleLockFont: () -> Unit = {},
+  onSelectLockFont: (String) -> Unit = {},
   onToggleLockMinimalNotifs: () -> Unit = {},
+  onToggleQuickWifi: () -> Unit = {},
+  onToggleQuickBluetooth: () -> Unit = {},
+  onToggleQuickDnd: () -> Unit = {},
   choreographer: HudSettingsChoreographyController = rememberHudSettingsChoreographer(stage),
   modifier: Modifier = Modifier,
 ) {
@@ -613,208 +620,301 @@ fun HudSettingsOverlayLayer(
         )
       }
     } else if (activeStage == SettingsStage.SHIZUKU_PLACEHOLDER) {
-      // Branch 02 (SHIZUKU): live bridge status, authorization & privileged permission controls
-      val origin = geo.sunkenCardTopCenter(1)
-      val cardWDp = (geo.widthDp - 56.dp).coerceIn(220.dp, 312.dp)
-      val cardHDp = 368.dp
-      val cardLeftDp = (geo.widthDp - cardWDp) * 0.5f
-      val cardTopDp = 76.dp
+      val effectiveShizukuSection = if (stage == SettingsStage.SHIZUKU_PLACEHOLDER) {
+        selectedShizukuSection ?: choreographer.retainedShizukuSection
+      } else {
+        choreographer.retainedShizukuSection
+      }
+      OrthogonalBranchTreeStage(
+        origin = geo.sunkenCardTopCenter(1),
+        geo = geo,
+        sections = ShizukuSettingsSection.entries,
+        activeSection = effectiveShizukuSection,
+        tagOf = { it.tag },
+        titleOf = { it.title },
+        effectiveTreeP = effectiveTreeP,
+        effectiveDetailP = effectiveDetailP,
+        isInteractive = isInteractive,
+        accent = accent,
+        onSelectSection = onSelectShizukuSection,
+      ) { section, innerReveal, innerEnabled ->
+        ShizukuDetailCardContent(
+          section = section,
+          reveal = innerReveal,
+          enabled = innerEnabled,
+          shizukuBinderAlive = shizukuBinderAlive,
+          shizukuAuthorized = shizukuAuthorized,
+          monetUiState = monetUiState,
+          lockscreenTuner = lockscreenTuner,
+          accent = accent,
+          onRequestOrOpenShizuku = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onRequestOrOpenShizuku()
+          },
+          onAutoGrantPermissions = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onAutoGrantPermissions()
+          },
+          onRefreshShizuku = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onRefreshShizuku()
+          },
+          onApplyMonet = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onApplyCrimsonMonet()
+          },
+          onResetMonet = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onResetMonet()
+          },
+          onOpenLiveWallpaper = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onOpenLiveWallpaper()
+          },
+          onToggleLockClockStyle = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleLockClockStyle()
+          },
+          onSelectLockFont = { pkg ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelectLockFont(pkg)
+          },
+          onToggleLockMinimalNotifs = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleLockMinimalNotifs()
+          },
+          onToggleQuickWifi = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleQuickWifi()
+          },
+          onToggleQuickBluetooth = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleQuickBluetooth()
+          },
+          onToggleQuickDnd = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggleQuickDnd()
+          },
+        )
+      }
+    }
+  }
+}
 
-      val cardLeftPx = with(density) { cardLeftDp.toPx() }
-      val cardTopPx = with(density) { cardTopDp.toPx() }
-      val cardWPx = with(density) { cardWDp.toPx() }
-      val cardHPx = with(density) { cardHDp.toPx() }
-      val cardBottomPx = cardTopPx + cardHPx
-      val cardCenterX = geo.cx
-      val elbowY = (origin.y + cardBottomPx) * 0.5f
+@Composable
+private fun ShizukuDetailCardContent(
+  section: ShizukuSettingsSection,
+  reveal: () -> Float,
+  enabled: Boolean,
+  shizukuBinderAlive: Boolean,
+  shizukuAuthorized: Boolean,
+  monetUiState: MonetUiState,
+  lockscreenTuner: LockscreenTunerState,
+  accent: Color,
+  onRequestOrOpenShizuku: () -> Unit,
+  onAutoGrantPermissions: () -> Unit,
+  onRefreshShizuku: () -> Unit,
+  onApplyMonet: () -> Unit,
+  onResetMonet: () -> Unit,
+  onOpenLiveWallpaper: () -> Unit,
+  onToggleLockClockStyle: () -> Unit,
+  onSelectLockFont: (String) -> Unit,
+  onToggleLockMinimalNotifs: () -> Unit,
+  onToggleQuickWifi: () -> Unit,
+  onToggleQuickBluetooth: () -> Unit,
+  onToggleQuickDnd: () -> Unit,
+) {
+  val style = LocalLauncherStyle.current
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    HudHeaderDecryptBlock(
+      eyebrow = "02.${section.ordinal + 1} // ${section.tag}",
+      title = section.title,
+      reveal = { phase(reveal(), 0f, 0.50f) },
+      accent = accent,
+    )
 
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        if (effectiveTreeP <= 0.005f) return@Canvas
-        val stemP = hudEaseOutCubic(phase(effectiveTreeP, 0.00f, 0.36f))
-        val boxP = hudEaseOutCubic(phase(effectiveTreeP, 0.24f, 0.96f))
-
-        if (stemP > 0.005f) {
-          val pts = listOf(
-            origin,
-            Offset(origin.x, elbowY),
-            Offset(cardCenterX, elbowY),
-            Offset(cardCenterX, cardBottomPx),
-          )
-          val tip = drawOrthogonalPolyline(
-            points = pts,
-            progress = stemP,
-            color = accent.copy(alpha = 0.82f),
-            strokeWidth = 1.2f.dp.toPx(),
-          )
-          if (stemP < 0.97f) drawLaserTip(tip, accent)
+    when (section) {
+      ShizukuSettingsSection.BRIDGE -> {
+        val statusTitle = when {
+          shizukuAuthorized -> "ONLINE // UID 2000"
+          shizukuBinderAlive -> "READY // GRANT PERM"
+          else -> "OFFLINE // STOPPED"
         }
+        val statusCopy = when {
+          shizukuAuthorized -> "Privileged shell, silent OTA & auto-grant active."
+          shizukuBinderAlive -> "Shizuku daemon running. Tap to grant E.D.I.T.H access."
+          else -> "Shizuku daemon not running. Open Shizuku to start it."
+        }
+        Text(
+          text = "$statusTitle\n$statusCopy",
+          color = if (shizukuAuthorized) TextSilver else CrimsonBright,
+          fontSize = 10.5.sp,
+          lineHeight = 14.sp,
+        )
+        CompactHudCard(
+          title = when {
+            shizukuAuthorized -> "AUTO-GRANT PERMS"
+            shizukuBinderAlive -> "AUTHORIZE E.D.I.T.H"
+            else -> "OPEN SHIZUKU"
+          },
+          badge = when {
+            shizukuAuthorized -> "RUN"
+            shizukuBinderAlive -> "GRANT"
+            else -> "START"
+          },
+          focused = true,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 1, 2, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = { if (shizukuAuthorized) onAutoGrantPermissions() else onRequestOrOpenShizuku() },
+        )
+        CompactHudCard(
+          title = "RECHECK BRIDGE",
+          badge = if (shizukuAuthorized) "OK" else if (shizukuBinderAlive) "BIND" else "PING",
+          focused = shizukuAuthorized,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 2, 2, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onRefreshShizuku,
+        )
+      }
 
-        if (boxP > 0.005f) {
-          drawHudContainerFrame(
-            left = cardLeftPx,
-            top = cardTopPx,
-            width = cardWPx,
-            height = cardHPx,
-            progress = boxP,
-            accent = style.graphicAccent,
-            style = style,
+      ShizukuSettingsSection.OS_MONET -> {
+        val monetActive = monetUiState.status == MonetStatus.ACTIVE || monetUiState.isEnabledPersisted
+        val monetBusy = monetUiState.status == MonetStatus.APPLYING || monetUiState.status == MonetStatus.RESETTING
+        Text(
+          text = monetUiState.statusMessage,
+          color = TextSilver.copy(alpha = 0.85f),
+          fontFamily = FontFamily.Monospace,
+          fontSize = 9.5.sp,
+        )
+        CompactHudCard(
+          title = when {
+            monetUiState.status == MonetStatus.APPLYING -> "APPLYING B&W..."
+            monetActive -> "REAPPLY MONOCHROME"
+            else -> "APPLY MONOCHROME"
+          },
+          badge = if (monetActive) "ACTIVE" else "B&W",
+          focused = monetActive || shizukuAuthorized,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 1, 2, stagger = 0.14f) },
+          enabled = enabled && !monetBusy,
+          modifier = Modifier.fillMaxWidth().height(44.dp),
+          onClick = onApplyMonet,
+        )
+        CompactHudCard(
+          title = if (monetUiState.status == MonetStatus.RESETTING) "RESETTING..." else "RESET TO DEFAULT",
+          badge = "RESET",
+          focused = false,
+          accent = CrimsonBright,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 2, 2, stagger = 0.14f) },
+          enabled = enabled && !monetBusy,
+          modifier = Modifier.fillMaxWidth().height(44.dp),
+          onClick = onResetMonet,
+        )
+      }
+
+      ShizukuSettingsSection.LOCK_FONT -> {
+        val fonts = ShizukuControlManager.LOCKSCREEN_FONT_PACKAGES
+        fonts.forEachIndexed { idx, pkg ->
+          val label = LockscreenTunerState(fontPackage = pkg).fontLabel
+          val selected = lockscreenTuner.fontPackage == pkg
+          CompactHudCard(
+            title = label,
+            badge = if (selected) "ACTIVE" else "SET",
+            focused = selected,
+            accent = accent,
+            titleSizeSp = 10.4f,
+            reveal = { staggeredReveal(reveal(), idx + 1, fonts.size, stagger = 0.12f) },
+            enabled = enabled && shizukuAuthorized,
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            onClick = { onSelectLockFont(pkg) },
           )
         }
       }
 
-      val bodyReveal = hudEaseOutCubic(phase(effectiveTreeP, 0.30f, 0.84f))
-      if (bodyReveal > 0.01f) {
-        Box(
-          modifier = Modifier
-            .padding(start = cardLeftDp, top = cardTopDp)
-            .width(cardWDp)
-            .height(cardHDp)
-            .padding(14.dp),
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxSize()
-              .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            val statusTitle = when {
-              shizukuAuthorized -> "ONLINE // UID 2000"
-              shizukuBinderAlive -> "READY // GRANT PERM"
-              else -> "OFFLINE // STOPPED"
-            }
-            val statusCopy = when {
-              shizukuAuthorized -> "Privileged shell, silent OTA & auto-grant active."
-              shizukuBinderAlive -> "Shizuku daemon running. Tap to grant E.D.I.T.H access."
-              else -> "Shizuku daemon not running. Open Shizuku to start it."
-            }
-            HudHeaderDecryptBlock(
-              eyebrow = "SYS.02 // SHIZUKU BRIDGE",
-              title = statusTitle,
-              reveal = { phase(bodyReveal, 0f, 0.72f) },
-              accent = if (shizukuAuthorized) accent else if (shizukuBinderAlive) style.semanticWarn else CrimsonBright,
-            )
-            Text(
-              text = statusCopy,
-              color = TextSilver.copy(alpha = phase(bodyReveal, 0.35f, 1.0f)),
-              fontSize = 11.sp,
-              lineHeight = 14.5.sp,
-            )
-            CompactHudCard(
-              title = when {
-                shizukuAuthorized -> "AUTO-GRANT PERMS"
-                shizukuBinderAlive -> "AUTHORIZE E.D.I.T.H"
-                else -> "OPEN SHIZUKU"
-              },
-              badge = when {
-                shizukuAuthorized -> "RUN"
-                shizukuBinderAlive -> "GRANT"
-                else -> "START"
-              },
-              focused = true,
-              accent = accent,
-              titleSizeSp = 10.4f,
-              reveal = { phase(bodyReveal, 0.25f, 0.90f) },
-              enabled = isInteractive,
-              modifier = Modifier.fillMaxWidth().height(42.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (shizukuAuthorized) onAutoGrantPermissions() else onRequestOrOpenShizuku()
-              },
-            )
-            val monetActive = monetUiState.status == MonetStatus.ACTIVE || monetUiState.isEnabledPersisted
-            val monetBusy = monetUiState.status == MonetStatus.APPLYING || monetUiState.status == MonetStatus.RESETTING
-            CompactHudCard(
-              title = when {
-                monetUiState.status == MonetStatus.APPLYING -> "APPLYING B&W..."
-                monetUiState.status == MonetStatus.RESETTING -> "RESETTING MONET..."
-                monetActive -> "REAPPLY MONOCHROME OS"
-                else -> "APPLY MONOCHROME OS"
-              },
-              badge = if (monetActive) "ACTIVE" else "B&W",
-              focused = monetActive || shizukuAuthorized,
-              accent = accent,
-              titleSizeSp = 10.4f,
-              reveal = { phase(bodyReveal, 0.30f, 0.95f) },
-              enabled = isInteractive && !monetBusy,
-              modifier = Modifier.fillMaxWidth().height(42.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onApplyCrimsonMonet()
-              },
-            )
-            CompactHudCard(
-              title = if (monetActive) "RESET OS MONET" else "RECHECK BRIDGE",
-              badge = if (monetActive) "RESET" else if (shizukuAuthorized) "OK" else if (shizukuBinderAlive) "BIND" else "PING",
-              focused = shizukuAuthorized && !monetActive,
-              accent = accent,
-              titleSizeSp = 10.4f,
-              reveal = { phase(bodyReveal, 0.35f, 1.0f) },
-              enabled = isInteractive && !monetBusy,
-              modifier = Modifier.fillMaxWidth().height(42.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (monetActive) onResetMonet() else onRefreshShizuku()
-              },
-            )
-            CompactHudCard(
-              eyebrow = "LOCKSCREEN // LIVE EARTH",
-              title = "ORBITAL LOCK WALLPAPER",
-              badge = "SET",
-              focused = true,
-              accent = accent,
-              titleSizeSp = 10.2f,
-              reveal = { phase(bodyReveal, 0.40f, 1.0f) },
-              enabled = isInteractive,
-              modifier = Modifier.fillMaxWidth().height(46.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onOpenLiveWallpaper()
-              },
-            )
-            CompactHudCard(
-              title = "LOCK CLOCK",
-              badge = if (lockscreenTuner.doubleLineClock) "2-LINE" else "COMPACT",
-              focused = !lockscreenTuner.doubleLineClock,
-              accent = accent,
-              titleSizeSp = 10.2f,
-              reveal = { phase(bodyReveal, 0.45f, 1.0f) },
-              enabled = isInteractive && shizukuAuthorized,
-              modifier = Modifier.fillMaxWidth().height(40.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleLockClockStyle()
-              },
-            )
-            CompactHudCard(
-              title = "LOCK FONT",
-              badge = lockscreenTuner.fontLabel,
-              focused = shizukuAuthorized,
-              accent = accent,
-              titleSizeSp = 10.2f,
-              reveal = { phase(bodyReveal, 0.50f, 1.0f) },
-              enabled = isInteractive && shizukuAuthorized,
-              modifier = Modifier.fillMaxWidth().height(40.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCycleLockFont()
-              },
-            )
-            CompactHudCard(
-              title = "LOCK NOTIFS",
-              badge = if (lockscreenTuner.minimalNotifications) "MINIMAL" else "FULL",
-              focused = lockscreenTuner.minimalNotifications,
-              accent = accent,
-              titleSizeSp = 10.2f,
-              reveal = { phase(bodyReveal, 0.55f, 1.0f) },
-              enabled = isInteractive && shizukuAuthorized,
-              modifier = Modifier.fillMaxWidth().height(40.dp),
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleLockMinimalNotifs()
-              },
-            )
-          }
-        }
+      ShizukuSettingsSection.LOCKSCREEN -> {
+        CompactHudCard(
+          eyebrow = "LIVE EARTH",
+          title = "ORBITAL WALLPAPER",
+          badge = "SET",
+          focused = true,
+          accent = accent,
+          titleSizeSp = 10.2f,
+          reveal = { staggeredReveal(reveal(), 1, 3, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(48.dp),
+          onClick = onOpenLiveWallpaper,
+        )
+        CompactHudCard(
+          title = "LOCK CLOCK",
+          badge = if (lockscreenTuner.doubleLineClock) "2-LINE" else "COMPACT",
+          focused = !lockscreenTuner.doubleLineClock,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 2, 3, stagger = 0.14f) },
+          enabled = enabled && shizukuAuthorized,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onToggleLockClockStyle,
+        )
+        CompactHudCard(
+          title = "LOCK NOTIFS",
+          badge = if (lockscreenTuner.minimalNotifications) "MINIMAL" else "FULL",
+          focused = lockscreenTuner.minimalNotifications,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 3, 3, stagger = 0.14f) },
+          enabled = enabled && shizukuAuthorized,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onToggleLockMinimalNotifs,
+        )
+      }
+
+      ShizukuSettingsSection.QUICK_SHELL -> {
+        CompactHudCard(
+          title = "WI-FI",
+          badge = if (shizukuAuthorized) "TOGGLE" else "OPEN",
+          focused = shizukuAuthorized,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 1, 3, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onToggleQuickWifi,
+        )
+        CompactHudCard(
+          title = "BLUETOOTH",
+          badge = if (shizukuAuthorized) "TOGGLE" else "OPEN",
+          focused = shizukuAuthorized,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 2, 3, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onToggleQuickBluetooth,
+        )
+        CompactHudCard(
+          title = "DO NOT DISTURB",
+          badge = if (shizukuAuthorized) "TOGGLE" else "OPEN",
+          focused = shizukuAuthorized,
+          accent = accent,
+          titleSizeSp = 10.4f,
+          reveal = { staggeredReveal(reveal(), 3, 3, stagger = 0.14f) },
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().height(42.dp),
+          onClick = onToggleQuickDnd,
+        )
       }
     }
   }

@@ -118,6 +118,14 @@ enum class LauncherSettingsSection(val title: String, val tag: String) {
   PERMS_OTA("PERMS & OTA", "SYSTEM"),
 }
 
+enum class ShizukuSettingsSection(val title: String, val tag: String) {
+  BRIDGE("BRIDGE", "UID2K"),
+  OS_MONET("OS MONET", "B&W"),
+  LOCK_FONT("LOCK FONT", "TYPE"),
+  LOCKSCREEN("LOCKSCREEN", "LOCK"),
+  QUICK_SHELL("QUICK SHELL", "CTRL"),
+}
+
 @Immutable
 data class LauncherSettingsConfig(
   val accentPreset: LauncherAccentPreset = LauncherAccentPreset.ICE_CYAN,

@@ -30,6 +30,7 @@ import com.nexwork.edith.model.LauncherSettingsConfig
 import com.nexwork.edith.model.LauncherSettingsSection
 import com.nexwork.edith.model.LiveWeather
 import com.nexwork.edith.model.SettingsStage
+import com.nexwork.edith.model.ShizukuSettingsSection
 import com.nexwork.edith.model.WeatherCondition
 import com.nexwork.edith.notifications.EdithNotificationListener
 import com.nexwork.edith.ui.hud.HudCommand
@@ -86,6 +87,7 @@ data class LauncherHomeState(
   val monetUiState: MonetUiState = MonetUiState(),
   val settingsStage: SettingsStage = SettingsStage.CLOSED,
   val selectedSettingsSection: LauncherSettingsSection? = null,
+  val selectedShizukuSection: ShizukuSettingsSection? = null,
   val launcherSettings: LauncherSettingsConfig = LauncherSettingsConfig(),
 )
 
@@ -277,6 +279,41 @@ class MainScreenViewModel(
       }
       _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
     }
+  }
+
+  fun selectLockscreenFont(fontPackage: String) {
+    val manager = shizukuControlManager ?: return
+    viewModelScope.launch {
+      val result = manager.setSystemFontOverlay(fontPackage)
+      if (result.ok) {
+        _launcherState.update { it.copy(lockscreenTuner = it.lockscreenTuner.copy(fontPackage = fontPackage)) }
+      }
+      _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
+    }
+  }
+
+  fun toggleQuickWifi() {
+    executeShizukuToggle(
+      currentState = readWifiEnabled() == true,
+      shizukuAction = { manager, next -> manager.toggleWifi(next) },
+      settingsFallback = launcherRepository::openWifiSettings,
+    )
+  }
+
+  fun toggleQuickBluetooth() {
+    executeShizukuToggle(
+      currentState = readBluetoothEnabled() == true,
+      shizukuAction = { manager, next -> manager.toggleBluetooth(next) },
+      settingsFallback = launcherRepository::openBluetoothSettings,
+    )
+  }
+
+  fun toggleQuickDnd() {
+    executeShizukuToggle(
+      currentState = readDndEnabled() == true,
+      shizukuAction = { manager, next -> manager.toggleDnd(next) },
+      settingsFallback = launcherRepository::openDndSettings,
+    )
   }
 
   fun cycleLockscreenFont() {
@@ -916,6 +953,7 @@ class MainScreenViewModel(
       else state.copy(
         settingsStage = stage,
         selectedSettingsSection = null,
+        selectedShizukuSection = null,
         isAmbientCentered = false,
       )
     }
@@ -928,11 +966,19 @@ class MainScreenViewModel(
     }
   }
 
+  fun selectShizukuSetting(section: ShizukuSettingsSection?) {
+    _launcherState.update { state ->
+      if (state.settingsStage != SettingsStage.SHIZUKU_PLACEHOLDER) state
+      else state.copy(selectedShizukuSection = section)
+    }
+  }
+
   fun dismissSettings() {
     _launcherState.update { state ->
       state.copy(
         settingsStage = SettingsStage.CLOSED,
         selectedSettingsSection = null,
+        selectedShizukuSection = null,
       )
     }
   }
@@ -1103,7 +1149,11 @@ class MainScreenViewModel(
         return true
       }
       SettingsStage.SHIZUKU_PLACEHOLDER -> {
-        selectSettingsBranch(SettingsStage.ROOT_BRANCHES)
+        if (current.selectedShizukuSection != null) {
+          selectShizukuSetting(null)
+        } else {
+          selectSettingsBranch(SettingsStage.ROOT_BRANCHES)
+        }
         return true
       }
       SettingsStage.ROOT_BRANCHES -> {
