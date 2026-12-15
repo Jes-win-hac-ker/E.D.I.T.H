@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
-    window.setBackgroundDrawableResource(android.R.color.black)
+    window.setBackgroundDrawableResource(android.R.color.transparent)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       window.attributes = window.attributes.apply {
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
       EDITHTheme {
         Surface(
           modifier = Modifier.fillMaxSize(),
-          color = MaterialTheme.colorScheme.background,
+          color = androidx.compose.ui.graphics.Color.Transparent,
         ) {
           CompositionLocalProvider(LocalHomeResetSignal provides homeResetSignal) {
             MainNavigation(homeResetSignal = homeResetSignal)

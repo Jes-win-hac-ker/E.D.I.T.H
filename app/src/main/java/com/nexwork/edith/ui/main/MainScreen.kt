@@ -1,6 +1,7 @@
 package com.nexwork.edith.ui.main
 
 import android.app.KeyguardManager
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -149,6 +150,14 @@ fun MainScreen(
   var lastHomeWakeMs by remember { mutableLongStateOf(0L) }
   var screenOffAtMs by remember { mutableLongStateOf(0L) }
   var pendingEarthRegen by remember { mutableStateOf(false) }
+  fun checkEdithLiveWallpaper(): Boolean = runCatching {
+    WallpaperManager.getInstance(context).wallpaperInfo?.serviceName ==
+      com.nexwork.edith.wallpaper.EdithEarthWallpaperService::class.java.name
+  }.getOrDefault(false)
+  var isEdithLiveWallpaperActive by remember { mutableStateOf(checkEdithLiveWallpaper()) }
+  LaunchedEffect(isResumed) {
+    if (isResumed) isEdithLiveWallpaperActive = checkEdithLiveWallpaper()
+  }
   val homeResetSignal = LocalHomeResetSignal.current
 
   val triggerHomeWake: () -> Unit = {
@@ -163,9 +172,11 @@ fun MainScreen(
     if (now - lastHomeWakeMs > 600L) {
       lastHomeWakeMs = now
       clockRedrawSignal++
-      if (pendingEarthRegen) {
+      if (pendingEarthRegen && !isEdithLiveWallpaperActive) {
         pendingEarthRegen = false
         globeController.playStartupAnimation()
+      } else {
+        pendingEarthRegen = false
       }
     }
   }
@@ -214,7 +225,10 @@ fun MainScreen(
             screenOffAtMs = 0L
             triggerHomeWake()
           }
-          else -> viewModel.ensureMonetPersisted()
+          else -> {
+            isEdithLiveWallpaperActive = checkEdithLiveWallpaper()
+            viewModel.ensureMonetPersisted()
+          }
         }
       }
     }
@@ -420,7 +434,7 @@ fun MainScreen(
   BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
-      .background(Color.Black)
+      .background(if (isEdithLiveWallpaperActive) Color.Transparent else Color.Black)
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {
