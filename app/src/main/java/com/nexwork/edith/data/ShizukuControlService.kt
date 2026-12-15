@@ -120,6 +120,117 @@ class ShizukuControlService : IShizukuControlService.Stub {
     }.getOrDefault("WIFI:? | --Hz | DND:?")
   }
 
+  override fun setLockscreenDoubleLineClock(enabled: Boolean): Boolean {
+    return runCommand(
+      "cmd",
+      "settings",
+      "put",
+      "secure",
+      "lockscreen_use_double_line_clock",
+      if (enabled) "1" else "0",
+    ).exitCode == 0
+  }
+
+  override fun setLockscreenMinimalNotifications(minimal: Boolean): Boolean {
+    val silentOk = runCommand(
+      "cmd",
+      "settings",
+      "put",
+      "secure",
+      "lock_screen_show_silent_notifications",
+      if (minimal) "0" else "1",
+    ).exitCode == 0
+    val privateOk = runCommand(
+      "cmd",
+      "settings",
+      "put",
+      "secure",
+      "lock_screen_allow_private_notifications",
+      if (minimal) "0" else "1",
+    ).exitCode == 0
+    return silentOk && privateOk
+  }
+
+  override fun setSystemFontOverlay(fontPackage: String): Boolean {
+    if (fontPackage !in ALLOWED_FONT_PACKAGES) return false
+    val existing = runCommand(
+      "cmd",
+      "settings",
+      "get",
+      "secure",
+      "theme_customization_overlay_packages",
+    ).stdout
+    val updated = buildThemeJsonWithFont(existing, fontPackage, System.currentTimeMillis())
+    val writeOk = runCommand(
+      "cmd",
+      "settings",
+      "put",
+      "secure",
+      "theme_customization_overlay_packages",
+      updated,
+    ).exitCode == 0
+    // Also activate the font overlay directly so SystemUI lockscreen updates promptly
+    for (pkg in ALLOWED_FONT_PACKAGES) {
+      if (pkg != fontPackage) {
+        runCommand("cmd", "overlay", "disable", "--user", "0", pkg)
+      }
+    }
+    val enableOk = runCommand("cmd", "overlay", "enable", "--user", "0", fontPackage).exitCode == 0
+    return writeOk || enableOk
+  }
+
+  override fun readLockscreenState(): String {
+    return runCatching {
+      val doubleLine = runCommand(
+        "cmd",
+        "settings",
+        "get",
+        "secure",
+        "lockscreen_use_double_line_clock",
+      ).stdout.trim() != "0"
+      val silent = runCommand(
+        "cmd",
+        "settings",
+        "get",
+        "secure",
+        "lock_screen_show_silent_notifications",
+      ).stdout.trim()
+      val priv = runCommand(
+        "cmd",
+        "settings",
+        "get",
+        "secure",
+        "lock_screen_allow_private_notifications",
+      ).stdout.trim()
+      val minimal = silent == "0" && priv == "0"
+      val themeJson = runCommand(
+        "cmd",
+        "settings",
+        "get",
+        "secure",
+        "theme_customization_overlay_packages",
+      ).stdout
+      val fontMatch = Regex(""""android\.theme\.customization\.font"\s*:\s*"([^"]+)"""").find(themeJson)
+      val fontPkg = fontMatch?.groupValues?.getOrNull(1) ?: "com.android.theme.font.Exo2Regular"
+      "${if (doubleLine) "1" else "0"}|${if (minimal) "1" else "0"}|$fontPkg"
+    }.getOrDefault("1|1|com.android.theme.font.Exo2Regular")
+  }
+
+  private fun buildThemeJsonWithFont(existingJson: String, fontPackage: String, timestampMs: Long): String {
+    val entries = linkedMapOf<String, String>()
+    val pairRegex = Regex(""""([^"]+)"\s*:\s*("([^"\\]|\\.)*"|\d+|true|false)""")
+    if (existingJson.isNotBlank() && existingJson != "null") {
+      for (match in pairRegex.findAll(existingJson)) {
+        entries[match.groupValues[1]] = match.groupValues[2]
+      }
+    }
+    entries["android.theme.customization.font"] = "\"$fontPackage\""
+    entries["_applied_timestamp"] = timestampMs.toString()
+    return entries.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
+      "\"$k\":$v"
+    }
+  }
+
   private data class CommandResult(val exitCode: Int, val stdout: String)
 
   private fun runCommand(vararg argv: String, timeoutMs: Long = COMMAND_TIMEOUT_MS): CommandResult {
@@ -145,5 +256,12 @@ class ShizukuControlService : IShizukuControlService.Stub {
 
   companion object {
     private const val COMMAND_TIMEOUT_MS = 4_000L
+    private val ALLOWED_FONT_PACKAGES = setOf(
+      "com.android.theme.font.SpaceGrotesk",
+      "com.android.theme.font.Exo2Regular",
+      "com.android.theme.font.WorkSans",
+      "com.android.theme.font.RobotoSlabRegular",
+      "com.android.theme.font.RookeryRegular",
+    )
   }
 }

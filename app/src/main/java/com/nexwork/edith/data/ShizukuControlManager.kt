@@ -16,6 +16,22 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 
+data class LockscreenTunerState(
+  val doubleLineClock: Boolean = true,
+  val minimalNotifications: Boolean = true,
+  val fontPackage: String = "com.android.theme.font.Exo2Regular",
+) {
+  val fontLabel: String
+    get() = when (fontPackage) {
+      "com.android.theme.font.SpaceGrotesk" -> "SPACE GROTESK"
+      "com.android.theme.font.Exo2Regular" -> "EXO 2"
+      "com.android.theme.font.WorkSans" -> "WORK SANS"
+      "com.android.theme.font.RobotoSlabRegular" -> "ROBOTO SLAB"
+      "com.android.theme.font.RookeryRegular" -> "ROOKERY"
+      else -> "SYSTEM"
+    }
+}
+
 /**
  * Result of a Shizuku tactical shell action.
  */
@@ -140,6 +156,57 @@ class ShizukuControlManager(private val context: Context) {
     }
   }
 
+  suspend fun readLockscreenState(): LockscreenTunerState? = withContext(Dispatchers.IO) {
+    if (!isBinderAlive() || !hasPermissionGranted()) return@withContext null
+    serviceMutex.withLock {
+      withBoundControlService { service ->
+        runCatching {
+          val raw = service.readLockscreenState()?.trim().orEmpty()
+          val parts = raw.split('|')
+          if (parts.size >= 3) {
+            LockscreenTunerState(
+              doubleLineClock = parts[0] == "1",
+              minimalNotifications = parts[1] == "1",
+              fontPackage = parts[2],
+            )
+          } else {
+            null
+          }
+        }.getOrNull()
+      }
+    }
+  }
+
+  suspend fun setLockscreenDoubleLineClock(enabled: Boolean): ShizukuActionResult {
+    val label = if (enabled) "2-line" else "compact"
+    return executeControlAction(
+      actionLabel = "Lockscreen clock set to $label",
+      failureLabel = "Failed to set lockscreen clock",
+    ) { service ->
+      service.setLockscreenDoubleLineClock(enabled)
+    }
+  }
+
+  suspend fun setLockscreenMinimalNotifications(minimal: Boolean): ShizukuActionResult {
+    val label = if (minimal) "minimal" else "full"
+    return executeControlAction(
+      actionLabel = "Lockscreen notifications set to $label",
+      failureLabel = "Failed to update lockscreen notifications",
+    ) { service ->
+      service.setLockscreenMinimalNotifications(minimal)
+    }
+  }
+
+  suspend fun setSystemFontOverlay(fontPackage: String): ShizukuActionResult {
+    val display = LockscreenTunerState(fontPackage = fontPackage).fontLabel
+    return executeControlAction(
+      actionLabel = "Lockscreen font set to $display",
+      failureLabel = "Failed to switch lockscreen font",
+    ) { service ->
+      service.setSystemFontOverlay(fontPackage)
+    }
+  }
+
   private suspend fun executeControlAction(
     actionLabel: String,
     failureLabel: String,
@@ -207,7 +274,7 @@ class ShizukuControlManager(private val context: Context) {
       .daemon(true)
       .processNameSuffix("shizuku_control")
       .debuggable(false)
-      .version(2)
+      .version(3)
 
     val connection = object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -250,6 +317,14 @@ class ShizukuControlManager(private val context: Context) {
     private const val MAX_TOKEN_LENGTH = 256
     private const val SHIZUKU_HANDS_REQUEST_CODE = 4208
     private val SAFE_TOKEN_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._/$]*$")
+
+    val LOCKSCREEN_FONT_PACKAGES: List<String> = listOf(
+      "com.android.theme.font.SpaceGrotesk",
+      "com.android.theme.font.Exo2Regular",
+      "com.android.theme.font.WorkSans",
+      "com.android.theme.font.RobotoSlabRegular",
+      "com.android.theme.font.RookeryRegular",
+    )
 
     @Volatile
     private var cachedControlService: IShizukuControlService? = null

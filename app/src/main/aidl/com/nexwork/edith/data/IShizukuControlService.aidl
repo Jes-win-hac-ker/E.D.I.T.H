@@ -8,4 +8,8 @@ interface IShizukuControlService {
     boolean setDndEnabled(boolean enabled) = 4;
     boolean setRefreshRateHz(int hz) = 5;
     String readSystemStatus() = 6;
+    boolean setLockscreenDoubleLineClock(boolean enabled) = 7;
+    boolean setLockscreenMinimalNotifications(boolean minimal) = 8;
+    boolean setSystemFontOverlay(String fontPackage) = 9;
+    String readLockscreenState() = 10;
 }

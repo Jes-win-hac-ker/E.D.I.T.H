@@ -12,7 +12,12 @@ import com.nexwork.edith.data.MonetThemeManager
 import com.nexwork.edith.data.MonetUiState
 import com.nexwork.edith.data.OtaState
 import com.nexwork.edith.data.OtaUpdater
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Intent
+import com.nexwork.edith.data.LockscreenTunerState
 import com.nexwork.edith.data.ShizukuControlManager
+import com.nexwork.edith.wallpaper.EdithEarthWallpaperService
 import rikka.shizuku.Shizuku
 import com.nexwork.edith.data.WeatherRepository
 import com.nexwork.edith.model.AppEntry
@@ -73,6 +78,7 @@ data class LauncherHomeState(
   val commandHint: String? = null,
   val shizukuBinderAlive: Boolean = false,
   val shizukuControlAuthorized: Boolean = false,
+  val lockscreenTuner: LockscreenTunerState = LockscreenTunerState(),
   val telemetry: DeviceTelemetry = DeviceTelemetry(),
   val notificationCounts: Map<String, Int> = emptyMap(),
   val hasNotificationAccess: Boolean = false,
@@ -200,11 +206,14 @@ class MainScreenViewModel(
           shizukuControlAuthorized = authorized,
         )
       }
-      if (authorized &&
-        (!launcherRepository.hasUsageStatsPermission() || !launcherRepository.hasNotificationListenerAccess())
-      ) {
-        manager.autoGrantPermissionsIfReady()
-        refreshLauncherData()
+      if (authorized) {
+        manager.readLockscreenState()?.let { lockState ->
+          _launcherState.update { it.copy(lockscreenTuner = lockState) }
+        }
+        if (!launcherRepository.hasUsageStatsPermission() || !launcherRepository.hasNotificationListenerAccess()) {
+          manager.autoGrantPermissionsIfReady()
+          refreshLauncherData()
+        }
       }
     }
   }
@@ -226,6 +235,61 @@ class MainScreenViewModel(
       val result = manager.autoGrantPermissionsIfReady()
       refreshLauncherData()
       refreshShizukuBridge()
+      _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
+    }
+  }
+
+  fun openLiveWallpaperPicker() {
+    val ctx = appContext ?: return
+    runCatching {
+      val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+        putExtra(
+          WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+          ComponentName(ctx, EdithEarthWallpaperService::class.java),
+        )
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      ctx.startActivity(intent)
+    }.onFailure {
+      _feedbackEvents.tryEmit(HudFeedbackEvent("Open Wallpaper settings to select E.D.I.T.H Orbital Earth"))
+    }
+  }
+
+  fun toggleLockscreenDoubleLineClock() {
+    val manager = shizukuControlManager ?: return
+    val next = !_launcherState.value.lockscreenTuner.doubleLineClock
+    viewModelScope.launch {
+      val result = manager.setLockscreenDoubleLineClock(next)
+      if (result.ok) {
+        _launcherState.update { it.copy(lockscreenTuner = it.lockscreenTuner.copy(doubleLineClock = next)) }
+      }
+      _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
+    }
+  }
+
+  fun toggleLockscreenMinimalNotifs() {
+    val manager = shizukuControlManager ?: return
+    val next = !_launcherState.value.lockscreenTuner.minimalNotifications
+    viewModelScope.launch {
+      val result = manager.setLockscreenMinimalNotifications(next)
+      if (result.ok) {
+        _launcherState.update { it.copy(lockscreenTuner = it.lockscreenTuner.copy(minimalNotifications = next)) }
+      }
+      _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
+    }
+  }
+
+  fun cycleLockscreenFont() {
+    val manager = shizukuControlManager ?: return
+    val currentPkg = _launcherState.value.lockscreenTuner.fontPackage
+    val fonts = ShizukuControlManager.LOCKSCREEN_FONT_PACKAGES
+    val nextIdx = (fonts.indexOf(currentPkg) + 1) % fonts.size
+    val nextPkg = fonts[nextIdx]
+    viewModelScope.launch {
+      val result = manager.setSystemFontOverlay(nextPkg)
+      if (result.ok) {
+        _launcherState.update { it.copy(lockscreenTuner = it.lockscreenTuner.copy(fontPackage = nextPkg)) }
+      }
       _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
     }
   }

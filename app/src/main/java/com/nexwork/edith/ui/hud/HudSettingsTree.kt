@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.nexwork.edith.data.LockscreenTunerState
 import com.nexwork.edith.data.MonetStatus
 import com.nexwork.edith.data.MonetUiState
 import com.nexwork.edith.data.OtaState
@@ -497,11 +500,16 @@ fun HudSettingsOverlayLayer(
   shizukuBinderAlive: Boolean = false,
   shizukuAuthorized: Boolean = false,
   monetUiState: MonetUiState = MonetUiState(),
+  lockscreenTuner: LockscreenTunerState = LockscreenTunerState(),
   onRequestOrOpenShizuku: () -> Unit = {},
   onAutoGrantPermissions: () -> Unit = {},
   onRefreshShizuku: () -> Unit = {},
   onApplyCrimsonMonet: () -> Unit = {},
   onResetMonet: () -> Unit = {},
+  onOpenLiveWallpaper: () -> Unit = {},
+  onToggleLockClockStyle: () -> Unit = {},
+  onCycleLockFont: () -> Unit = {},
+  onToggleLockMinimalNotifs: () -> Unit = {},
   choreographer: HudSettingsChoreographyController = rememberHudSettingsChoreographer(stage),
   modifier: Modifier = Modifier,
 ) {
@@ -608,9 +616,9 @@ fun HudSettingsOverlayLayer(
       // Branch 02 (SHIZUKU): live bridge status, authorization & privileged permission controls
       val origin = geo.sunkenCardTopCenter(1)
       val cardWDp = (geo.widthDp - 56.dp).coerceIn(220.dp, 312.dp)
-      val cardHDp = 304.dp
+      val cardHDp = 368.dp
       val cardLeftDp = (geo.widthDp - cardWDp) * 0.5f
-      val cardTopDp = 96.dp
+      val cardTopDp = 76.dp
 
       val cardLeftPx = with(density) { cardLeftDp.toPx() }
       val cardTopPx = with(density) { cardTopDp.toPx() }
@@ -663,7 +671,12 @@ fun HudSettingsOverlayLayer(
             .height(cardHDp)
             .padding(14.dp),
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             val statusTitle = when {
               shizukuAuthorized -> "ONLINE // UID 2000"
               shizukuBinderAlive -> "READY // GRANT PERM"
@@ -741,6 +754,63 @@ fun HudSettingsOverlayLayer(
               onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (monetActive) onResetMonet() else onRefreshShizuku()
+              },
+            )
+            CompactHudCard(
+              eyebrow = "LOCKSCREEN // LIVE EARTH",
+              title = "ORBITAL LOCK WALLPAPER",
+              badge = "SET",
+              focused = true,
+              accent = accent,
+              titleSizeSp = 10.2f,
+              reveal = { phase(bodyReveal, 0.40f, 1.0f) },
+              enabled = isInteractive,
+              modifier = Modifier.fillMaxWidth().height(46.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenLiveWallpaper()
+              },
+            )
+            CompactHudCard(
+              title = "LOCK CLOCK",
+              badge = if (lockscreenTuner.doubleLineClock) "2-LINE" else "COMPACT",
+              focused = !lockscreenTuner.doubleLineClock,
+              accent = accent,
+              titleSizeSp = 10.2f,
+              reveal = { phase(bodyReveal, 0.45f, 1.0f) },
+              enabled = isInteractive && shizukuAuthorized,
+              modifier = Modifier.fillMaxWidth().height(40.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleLockClockStyle()
+              },
+            )
+            CompactHudCard(
+              title = "LOCK FONT",
+              badge = lockscreenTuner.fontLabel,
+              focused = shizukuAuthorized,
+              accent = accent,
+              titleSizeSp = 10.2f,
+              reveal = { phase(bodyReveal, 0.50f, 1.0f) },
+              enabled = isInteractive && shizukuAuthorized,
+              modifier = Modifier.fillMaxWidth().height(40.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCycleLockFont()
+              },
+            )
+            CompactHudCard(
+              title = "LOCK NOTIFS",
+              badge = if (lockscreenTuner.minimalNotifications) "MINIMAL" else "FULL",
+              focused = lockscreenTuner.minimalNotifications,
+              accent = accent,
+              titleSizeSp = 10.2f,
+              reveal = { phase(bodyReveal, 0.55f, 1.0f) },
+              enabled = isInteractive && shizukuAuthorized,
+              modifier = Modifier.fillMaxWidth().height(40.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleLockMinimalNotifs()
               },
             )
           }
