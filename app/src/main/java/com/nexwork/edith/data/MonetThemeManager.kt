@@ -220,11 +220,11 @@ class MonetThemeManager(private val context: Context) {
           entries[match.groupValues[1]] = match.groupValues[2]
         }
       }
-      entries["android.theme.customization.theme_style"] = "\"CONTENT\""
+      entries["android.theme.customization.theme_style"] = "\"MONOCHROMATIC\""
       entries["android.theme.customization.color_source"] = "\"home_wallpaper\""
       entries["android.theme.customization.color_both"] = "\"1\""
-      entries["android.theme.customization.system_palette"] = "\"E01432\""
-      entries["android.theme.customization.accent_color"] = "\"E01432\""
+      entries["android.theme.customization.system_palette"] = "\"FFFFFF\""
+      entries["android.theme.customization.accent_color"] = "\"FFFFFF\""
       entries["_edith_nonce"] = timestampMs.toString()
       entries["_applied_timestamp"] = timestampMs.toString()
       return entries.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
@@ -400,14 +400,14 @@ class MonetThemeManager(private val context: Context) {
         //    and contrast_level, then force dark mode + High Contrast (1.0) so SystemUI
         //    DynamicScheme generates pure #000000/#0E0E0E surfaces + vivid Crimson (#DC143C).
         val currentJson = service.readThemeCustomizationJson()
-        val isAlreadyCrimsonMoto = try {
+        val isAlreadyMonochrome = try {
           val obj = JSONObject(currentJson)
-          obj.optString("android.theme.customization.theme_style") == "CONTENT" &&
-            obj.optString("android.theme.customization.system_palette").equals("E01432", ignoreCase = true)
+          obj.optString("android.theme.customization.theme_style") == "MONOCHROMATIC" &&
+            obj.optString("android.theme.customization.system_palette").equals("FFFFFF", ignoreCase = true)
         } catch (_: Exception) {
           false
         }
-        if (!prefs.contains(KEY_BACKUP_THEME_JSON) && currentJson.isNotBlank() && !isAlreadyCrimsonMoto) {
+        if (!prefs.contains(KEY_BACKUP_THEME_JSON) && currentJson.isNotBlank() && !isAlreadyMonochrome) {
           prefs.edit().putString(KEY_BACKUP_THEME_JSON, currentJson).apply()
         }
         if (!prefs.contains(KEY_BACKUP_CONTRAST_LEVEL)) {
@@ -415,10 +415,9 @@ class MonetThemeManager(private val context: Context) {
           prefs.edit().putString(KEY_BACKUP_CONTRAST_LEVEL, prevContrast.ifBlank { "0.0" }).apply()
         }
         service.ensureNightModeYes()
-        // Material 3 CONTENT style with contrast_level=-0.2 shifts Android 15 SystemUI's
-        // dark shade tiles from pastel #FFDAD8 to deep saturated crimson #A6001F while keeping
-        // tile icons legible (#FF9895) without requiring root idmap2d overrides.
-        service.writeSecureSetting("contrast_level", "-0.2")
+        // Material 3 MONOCHROMATIC produces pure 0% chroma black (#131313) & white (#FFFFFF/#E2E2E2)
+        // across Quick Settings, Notifications, and system surfaces with zero pastel tint.
+        service.writeSecureSetting("contrast_level", "0.0")
 
         val updatedJson = buildPreservedMonetSettingsJson(currentJson, System.currentTimeMillis())
         service.writeThemeCustomizationJson(updatedJson)
@@ -441,7 +440,7 @@ class MonetThemeManager(private val context: Context) {
         _uiState.value = MonetUiState(
           status = MonetStatus.ACTIVE,
           isEnabledPersisted = true,
-          statusMessage = "ACTIVE // MONOCHROME + #DC143C",
+          statusMessage = "ACTIVE // MONOCHROME B&W",
         )
       } else {
         _uiState.value = _uiState.value.copy(

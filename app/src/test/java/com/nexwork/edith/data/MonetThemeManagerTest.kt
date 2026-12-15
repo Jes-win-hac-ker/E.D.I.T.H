@@ -50,9 +50,9 @@ class MonetThemeManagerTest {
     val result = MonetThemeManager.buildPreservedMonetSettingsJson(existing, 1800000000000L)
     assertTrue(result.contains(""""android.theme.customization.font":"com.android.theme.font.Exo2Regular""""))
     assertTrue(result.contains(""""android.theme.customization.adaptive_icon_shape":"com.android.theme.icon.round""""))
-    assertTrue(result.contains(""""android.theme.customization.theme_style":"CONTENT""""))
+    assertTrue(result.contains(""""android.theme.customization.theme_style":"MONOCHROMATIC""""))
     assertTrue(result.contains(""""android.theme.customization.color_source":"home_wallpaper""""))
-    assertTrue(result.contains(""""android.theme.customization.system_palette":"E01432""""))
+    assertTrue(result.contains(""""android.theme.customization.system_palette":"FFFFFF""""))
     assertTrue(result.contains(""""_edith_nonce":1800000000000"""))
     assertTrue(result.contains(""""_applied_timestamp":1800000000000"""))
   }

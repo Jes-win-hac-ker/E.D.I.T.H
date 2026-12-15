@@ -712,14 +712,14 @@ fun HudSettingsOverlayLayer(
             val monetBusy = monetUiState.status == MonetStatus.APPLYING || monetUiState.status == MonetStatus.RESETTING
             CompactHudCard(
               title = when {
-                monetUiState.status == MonetStatus.APPLYING -> "APPLYING CRIMSON..."
+                monetUiState.status == MonetStatus.APPLYING -> "APPLYING B&W..."
                 monetUiState.status == MonetStatus.RESETTING -> "RESETTING MONET..."
-                monetActive -> "REAPPLY MK LXXXV OS"
-                else -> "APPLY MK LXXXV OS"
+                monetActive -> "REAPPLY MONOCHROME OS"
+                else -> "APPLY MONOCHROME OS"
               },
-              badge = if (monetActive) "ACTIVE" else "MONET",
+              badge = if (monetActive) "ACTIVE" else "B&W",
               focused = monetActive || shizukuAuthorized,
-              accent = CrimsonBright,
+              accent = accent,
               titleSizeSp = 10.4f,
               reveal = { phase(bodyReveal, 0.30f, 0.95f) },
               enabled = isInteractive && !monetBusy,
