@@ -723,7 +723,7 @@ fun MainScreen(
     // The clock crowns the globe horizon apex after startup assembly completes and the globe rests at horizon.
     val topHudHidden =
       isLandscape || isKaggleMounted || consoleOpen || settingsOpen || isSettingsMounted || state.isAmbientCentered || !isGlobeAtHorizon || !isStartupComplete
-    val globeApexY = maxHeight * 0.64f
+    val globeApexY = maxHeight * 0.54f
     val clockTop = (globeApexY - 82.dp).coerceAtLeast(66.dp)
     HudClock(
       isOpen = topHudHidden,
