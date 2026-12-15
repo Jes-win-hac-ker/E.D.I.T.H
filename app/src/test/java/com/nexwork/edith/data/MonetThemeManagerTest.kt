@@ -26,19 +26,21 @@ class MonetThemeManagerTest {
   }
 
   @Test
-  fun accentPalettes_containCrimsonRampWithDc143cCore() {
+  fun accentPalettes_containCrimsonRampWithE01432Core() {
     val map = MonetThemeManager.buildFabricatedResourceMap()
     for (stop in expectedStops) {
       assertTrue(map.containsKey("android:color/system_accent1_$stop"))
       assertTrue(map.containsKey("android:color/system_accent2_$stop"))
       assertTrue(map.containsKey("android:color/system_accent3_$stop"))
     }
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_accent1_500"])
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_accent2_500"])
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_accent3_500"])
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_shade_active_dark"])
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_primary_container_dark"])
-    assertEquals(0xFFDC143C.toInt(), map["android:color/system_control_activated_dark"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_accent1_500"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_accent2_500"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_accent3_500"])
+    assertEquals(0xFFFF4D5E.toInt(), map["android:color/system_accent1_200"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_shade_active_dark"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_primary_container_dark"])
+    assertEquals(0xFFE01432.toInt(), map["android:color/system_control_activated_dark"])
+    assertEquals(0xFF0B0D12.toInt(), map["android:color/system_background_dark"])
   }
 
   @Test
@@ -50,7 +52,7 @@ class MonetThemeManagerTest {
     assertTrue(result.contains(""""android.theme.customization.adaptive_icon_shape":"com.android.theme.icon.round""""))
     assertTrue(result.contains(""""android.theme.customization.theme_style":"MOTO""""))
     assertTrue(result.contains(""""android.theme.customization.color_source":"home_wallpaper""""))
-    assertTrue(result.contains(""""android.theme.customization.system_palette":"DC143C""""))
+    assertTrue(result.contains(""""android.theme.customization.system_palette":"E01432""""))
     assertTrue(result.contains(""""_edith_nonce":1800000000000"""))
     assertTrue(result.contains(""""_applied_timestamp":1800000000000"""))
   }

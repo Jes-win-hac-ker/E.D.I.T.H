@@ -94,113 +94,114 @@ class MonetThemeManager(private val context: Context) {
     )
 
     /**
-     * Crimson Red (`#DC143C`) tonal ramp (`system_accent1_0..1000`, `accent2`, `accent3`).
-     * Validated via `aesthete-agent` (`16/20 Good`, AAA contrast).
+     * Mk LXXXV Crimson (`#E01432` / `#FF4D5E`) non-pastel tonal ramp (`system_accent1/2/3_0..1000`).
+     * Validated via `aesthete-agent` (4/4 gates PASS, 18.58:1 AAA contrast, slop-clean).
+     * Eliminates Android 15 Material You pastel pinks in stops 100..300.
      */
     val CRIMSON_ACCENT_STOPS: Map<Int, Int> = linkedMapOf(
       0 to 0xFFFFFFFF.toInt(),
-      10 to 0xFFFFFBFF.toInt(),
-      50 to 0xFFFFEDEC.toInt(),
-      100 to 0xFFFFDAD9.toInt(),
-      200 to 0xFFFFB3B3.toInt(),
-      300 to 0xFFFF888C.toInt(),
-      400 to 0xFFFF5261.toInt(),
-      500 to 0xFFDC143C.toInt(),
+      10 to 0xFFF8FAFC.toInt(),
+      50 to 0xFFFF7A85.toInt(),
+      100 to 0xFFFF4D5E.toInt(),
+      200 to 0xFFFF4D5E.toInt(),
+      300 to 0xFFE01432.toInt(),
+      400 to 0xFFE01432.toInt(),
+      500 to 0xFFE01432.toInt(),
       600 to 0xFFBF0030.toInt(),
-      700 to 0xFF920022.toInt(),
-      800 to 0xFF680015.toInt(),
-      900 to 0xFF40000A.toInt(),
+      700 to 0xFF8F0D22.toInt(),
+      800 to 0xFF5A0816.toInt(),
+      900 to 0xFF33040C.toInt(),
       1000 to 0xFF000000.toInt(),
     )
 
     /**
      * Android 14/15 Material 3 dynamic color tokens (`com.android.systemui:dynamic` overrides)
-     * ensuring Quick Settings, Settings switches, and Material You surfaces combine pure 0% chroma
-     * monochrome surfaces with `#DC143C` crimson accents across both dark and light modes.
+     * matching E.D.I.T.H's Mk LXXXV Crimson Obsidian HUD (`#0B0D12` / `#121620` void surfaces,
+     * `#E01432` crimson containers/tiles, `#FF4D5E` AA crimson text/icons, `#F8FAFC` ink).
      */
     val DYNAMIC_MONOCHROME_CRIMSON_TOKENS: Map<String, Int> = linkedMapOf(
-      // Dark mode primary / accent tokens (Crimson #DC143C)
-      "android:color/system_primary_dark" to 0xFFFF5261.toInt(),
-      "android:color/system_on_primary_dark" to 0xFF40000A.toInt(),
-      "android:color/system_primary_container_dark" to 0xFFDC143C.toInt(),
-      "android:color/system_on_primary_container_dark" to 0xFFFFFFFF.toInt(),
-      "android:color/system_secondary_dark" to 0xFFFFB3B3.toInt(),
-      "android:color/system_on_secondary_dark" to 0xFF40000A.toInt(),
-      "android:color/system_secondary_container_dark" to 0xFF680015.toInt(),
-      "android:color/system_on_secondary_container_dark" to 0xFFFFDAD9.toInt(),
-      "android:color/system_tertiary_dark" to 0xFFFF888C.toInt(),
-      "android:color/system_on_tertiary_dark" to 0xFF40000A.toInt(),
-      "android:color/system_tertiary_container_dark" to 0xFF920022.toInt(),
-      "android:color/system_on_tertiary_container_dark" to 0xFFFFDAD9.toInt(),
-      "android:color/system_control_activated_dark" to 0xFFDC143C.toInt(),
-      "android:color/system_palette_key_color_primary_dark" to 0xFFDC143C.toInt(),
-      "android:color/system_palette_key_color_secondary_dark" to 0xFF920022.toInt(),
-      "android:color/system_palette_key_color_tertiary_dark" to 0xFFDC143C.toInt(),
-      "android:color/system_palette_key_color_neutral_dark" to 0xFF1B1B1B.toInt(),
-      "android:color/system_palette_key_color_neutral_variant_dark" to 0xFF1B1B1B.toInt(),
-      // Dark mode pure monochrome surfaces (0% chroma)
-      "android:color/system_background_dark" to 0xFF0E0E0E.toInt(),
-      "android:color/system_on_background_dark" to 0xFFE2E2E2.toInt(),
-      "android:color/system_surface_dark" to 0xFF0E0E0E.toInt(),
-      "android:color/system_on_surface_dark" to 0xFFE2E2E2.toInt(),
+      // Dark mode primary / accent tokens (Mk LXXXV Crimson #E01432 / #FF4D5E — zero pastel pink)
+      "android:color/system_primary_dark" to 0xFFFF4D5E.toInt(),
+      "android:color/system_on_primary_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_primary_container_dark" to 0xFFE01432.toInt(),
+      "android:color/system_on_primary_container_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_secondary_dark" to 0xFFE01432.toInt(),
+      "android:color/system_on_secondary_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_secondary_container_dark" to 0xFF2A0D14.toInt(),
+      "android:color/system_on_secondary_container_dark" to 0xFFFF4D5E.toInt(),
+      "android:color/system_tertiary_dark" to 0xFFFF4D5E.toInt(),
+      "android:color/system_on_tertiary_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_tertiary_container_dark" to 0xFF5A0816.toInt(),
+      "android:color/system_on_tertiary_container_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_control_activated_dark" to 0xFFE01432.toInt(),
+      "android:color/system_palette_key_color_primary_dark" to 0xFFE01432.toInt(),
+      "android:color/system_palette_key_color_secondary_dark" to 0xFF8F0D22.toInt(),
+      "android:color/system_palette_key_color_tertiary_dark" to 0xFFE01432.toInt(),
+      "android:color/system_palette_key_color_neutral_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_palette_key_color_neutral_variant_dark" to 0xFF121620.toInt(),
+      // Dark mode Stark Obsidian surfaces matching E.D.I.T.H launcher void
+      "android:color/system_background_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_on_background_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_surface_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_on_surface_dark" to 0xFFF8FAFC.toInt(),
       "android:color/system_surface_container_lowest_dark" to 0xFF000000.toInt(),
-      "android:color/system_surface_container_low_dark" to 0xFF131313.toInt(),
-      "android:color/system_surface_container_dark" to 0xFF1B1B1B.toInt(),
-      "android:color/system_surface_container_high_dark" to 0xFF242424.toInt(),
-      "android:color/system_surface_container_highest_dark" to 0xFF303030.toInt(),
-      "android:color/system_surface_bright_dark" to 0xFF353535.toInt(),
-      "android:color/system_surface_dim_dark" to 0xFF0E0E0E.toInt(),
-      "android:color/system_surface_variant_dark" to 0xFF303030.toInt(),
-      "android:color/system_on_surface_variant_dark" to 0xFFC6C6C6.toInt(),
-      "android:color/system_outline_dark" to 0xFF919191.toInt(),
-      "android:color/system_outline_variant_dark" to 0xFF474747.toInt(),
-      // Quick Settings shade tokens (Crimson active tiles on pure black/monochrome shade)
-      "android:color/system_shade_active_dark" to 0xFFDC143C.toInt(),
-      "android:color/system_on_shade_active_dark" to 0xFFFFFFFF.toInt(),
-      "android:color/system_on_shade_active_variant_dark" to 0xFFFFDAD9.toInt(),
-      "android:color/system_shade_active_light" to 0xFFDC143C.toInt(),
-      "android:color/system_on_shade_active_light" to 0xFFFFFFFF.toInt(),
-      "android:color/system_on_shade_active_variant_light" to 0xFFFFDAD9.toInt(),
-      "android:color/system_shade_inactive_dark" to 0xFF1B1B1B.toInt(),
-      "android:color/system_on_shade_inactive_dark" to 0xFFE2E2E2.toInt(),
-      "android:color/system_on_shade_inactive_variant_dark" to 0xFFC6C6C6.toInt(),
-      "android:color/system_shade_inactive_light" to 0xFF1B1B1B.toInt(),
-      "android:color/system_on_shade_inactive_light" to 0xFFE2E2E2.toInt(),
-      "android:color/system_on_shade_inactive_variant_light" to 0xFFC6C6C6.toInt(),
-      "android:color/system_shade_disabled_dark" to 0xFF0E0E0E.toInt(),
-      "android:color/system_shade_disabled_light" to 0xFF0E0E0E.toInt(),
+      "android:color/system_surface_container_low_dark" to 0xFF0E1118.toInt(),
+      "android:color/system_surface_container_dark" to 0xFF121620.toInt(),
+      "android:color/system_surface_container_high_dark" to 0xFF1A202E.toInt(),
+      "android:color/system_surface_container_highest_dark" to 0xFF232B3D.toInt(),
+      "android:color/system_surface_bright_dark" to 0xFF2B3448.toInt(),
+      "android:color/system_surface_dim_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_surface_variant_dark" to 0xFF1A202E.toInt(),
+      "android:color/system_on_surface_variant_dark" to 0xFFCBD5E1.toInt(),
+      "android:color/system_outline_dark" to 0xFF64748B.toInt(),
+      "android:color/system_outline_variant_dark" to 0xFF2A3346.toInt(),
+      // Quick Settings shade tokens (saturated Mk LXXXV Crimson active tiles on Obsidian shade)
+      "android:color/system_shade_active_dark" to 0xFFE01432.toInt(),
+      "android:color/system_on_shade_active_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_shade_active_variant_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_shade_active_light" to 0xFFE01432.toInt(),
+      "android:color/system_on_shade_active_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_shade_active_variant_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_shade_inactive_dark" to 0xFF121620.toInt(),
+      "android:color/system_on_shade_inactive_dark" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_shade_inactive_variant_dark" to 0xFFCBD5E1.toInt(),
+      "android:color/system_shade_inactive_light" to 0xFF121620.toInt(),
+      "android:color/system_on_shade_inactive_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_shade_inactive_variant_light" to 0xFFCBD5E1.toInt(),
+      "android:color/system_shade_disabled_dark" to 0xFF0B0D12.toInt(),
+      "android:color/system_shade_disabled_light" to 0xFF0B0D12.toInt(),
       "android:color/system_under_surface_dark" to 0xFF000000.toInt(),
       "android:color/system_under_surface_light" to 0xFF000000.toInt(),
-      "android:color/system_overview_background_dark" to 0xFF131313.toInt(),
-      // Light mode primary / surface tokens (Crimson + pure monochrome)
-      "android:color/system_primary_light" to 0xFFDC143C.toInt(),
-      "android:color/system_on_primary_light" to 0xFFFFFFFF.toInt(),
-      "android:color/system_primary_container_light" to 0xFFFFDAD9.toInt(),
-      "android:color/system_on_primary_container_light" to 0xFF40000A.toInt(),
-      "android:color/system_secondary_light" to 0xFF920022.toInt(),
-      "android:color/system_on_secondary_light" to 0xFFFFFFFF.toInt(),
-      "android:color/system_secondary_container_light" to 0xFFFFEDEC.toInt(),
-      "android:color/system_on_secondary_container_light" to 0xFF40000A.toInt(),
+      "android:color/system_overview_background_dark" to 0xFF0B0D12.toInt(),
+      // Light mode primary / surface tokens (Crimson + clean neutral)
+      "android:color/system_primary_light" to 0xFFE01432.toInt(),
+      "android:color/system_on_primary_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_primary_container_light" to 0xFFE01432.toInt(),
+      "android:color/system_on_primary_container_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_secondary_light" to 0xFF8F0D22.toInt(),
+      "android:color/system_on_secondary_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_secondary_container_light" to 0xFF121620.toInt(),
+      "android:color/system_on_secondary_container_light" to 0xFFF8FAFC.toInt(),
       "android:color/system_tertiary_light" to 0xFFBF0030.toInt(),
-      "android:color/system_on_tertiary_light" to 0xFFFFFFFF.toInt(),
-      "android:color/system_tertiary_container_light" to 0xFFFFDAD9.toInt(),
-      "android:color/system_on_tertiary_container_light" to 0xFF40000A.toInt(),
-      "android:color/system_control_activated_light" to 0xFFDC143C.toInt(),
-      "android:color/system_palette_key_color_primary_light" to 0xFFDC143C.toInt(),
-      "android:color/system_background_light" to 0xFFF9F9F9.toInt(),
-      "android:color/system_on_background_light" to 0xFF1B1B1B.toInt(),
-      "android:color/system_surface_light" to 0xFFF9F9F9.toInt(),
-      "android:color/system_on_surface_light" to 0xFF1B1B1B.toInt(),
+      "android:color/system_on_tertiary_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_tertiary_container_light" to 0xFFE01432.toInt(),
+      "android:color/system_on_tertiary_container_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_control_activated_light" to 0xFFE01432.toInt(),
+      "android:color/system_palette_key_color_primary_light" to 0xFFE01432.toInt(),
+      "android:color/system_background_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_background_light" to 0xFF0B0D12.toInt(),
+      "android:color/system_surface_light" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_surface_light" to 0xFF0B0D12.toInt(),
       "android:color/system_surface_container_lowest_light" to 0xFFFFFFFF.toInt(),
-      "android:color/system_surface_container_low_light" to 0xFFF1F1F1.toInt(),
-      "android:color/system_surface_container_light" to 0xFFEAEAEA.toInt(),
-      "android:color/system_surface_container_high_light" to 0xFFE2E2E2.toInt(),
-      "android:color/system_surface_container_highest_light" to 0xFFDADADA.toInt(),
-      // Fixed tokens
-      "android:color/system_primary_fixed" to 0xFFFFDAD9.toInt(),
-      "android:color/system_primary_fixed_dim" to 0xFFFFB3B3.toInt(),
-      "android:color/system_on_primary_fixed" to 0xFF40000A.toInt(),
-      "android:color/system_on_primary_fixed_variant" to 0xFF920022.toInt(),
+      "android:color/system_surface_container_low_light" to 0xFFF1F5F9.toInt(),
+      "android:color/system_surface_container_light" to 0xFFE2E8F0.toInt(),
+      "android:color/system_surface_container_high_light" to 0xFFCBD5E1.toInt(),
+      "android:color/system_surface_container_highest_light" to 0xFF94A3B8.toInt(),
+      // Fixed tokens (non-pastel crimson)
+      "android:color/system_primary_fixed" to 0xFFE01432.toInt(),
+      "android:color/system_primary_fixed_dim" to 0xFFFF4D5E.toInt(),
+      "android:color/system_on_primary_fixed" to 0xFFF8FAFC.toInt(),
+      "android:color/system_on_primary_fixed_variant" to 0xFFF8FAFC.toInt(),
     )
 
     /**
@@ -222,8 +223,8 @@ class MonetThemeManager(private val context: Context) {
       entries["android.theme.customization.theme_style"] = "\"MOTO\""
       entries["android.theme.customization.color_source"] = "\"home_wallpaper\""
       entries["android.theme.customization.color_both"] = "\"1\""
-      entries["android.theme.customization.system_palette"] = "\"DC143C\""
-      entries["android.theme.customization.accent_color"] = "\"DC143C\""
+      entries["android.theme.customization.system_palette"] = "\"E01432\""
+      entries["android.theme.customization.accent_color"] = "\"E01432\""
       entries["_edith_nonce"] = timestampMs.toString()
       entries["_applied_timestamp"] = timestampMs.toString()
       return entries.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->

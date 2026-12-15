@@ -822,9 +822,12 @@ fun MainScreen(
       onCheckOta = { viewModel.checkForUpdates(force = true) },
       shizukuBinderAlive = state.shizukuBinderAlive,
       shizukuAuthorized = state.shizukuControlAuthorized,
+      monetUiState = state.monetUiState,
       onRequestOrOpenShizuku = viewModel::requestOrOpenShizuku,
       onAutoGrantPermissions = viewModel::autoGrantPermissionsViaShizuku,
       onRefreshShizuku = viewModel::refreshShizukuBridge,
+      onApplyCrimsonMonet = viewModel::applyCrimsonMonet,
+      onResetMonet = viewModel::resetMonetToDefault,
       choreographer = settingsChoreographer,
       modifier = Modifier.zIndex(3f),
     )

@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexwork.edith.data.MonetStatus
+import com.nexwork.edith.data.MonetUiState
 import com.nexwork.edith.data.OtaState
 import com.nexwork.edith.model.DeviceTelemetry
 import com.nexwork.edith.model.HudFontScope
@@ -494,9 +496,12 @@ fun HudSettingsOverlayLayer(
   onCheckOta: () -> Unit,
   shizukuBinderAlive: Boolean = false,
   shizukuAuthorized: Boolean = false,
+  monetUiState: MonetUiState = MonetUiState(),
   onRequestOrOpenShizuku: () -> Unit = {},
   onAutoGrantPermissions: () -> Unit = {},
   onRefreshShizuku: () -> Unit = {},
+  onApplyCrimsonMonet: () -> Unit = {},
+  onResetMonet: () -> Unit = {},
   choreographer: HudSettingsChoreographyController = rememberHudSettingsChoreographer(stage),
   modifier: Modifier = Modifier,
 ) {
@@ -603,9 +608,9 @@ fun HudSettingsOverlayLayer(
       // Branch 02 (SHIZUKU): live bridge status, authorization & privileged permission controls
       val origin = geo.sunkenCardTopCenter(1)
       val cardWDp = (geo.widthDp - 56.dp).coerceIn(220.dp, 312.dp)
-      val cardHDp = 244.dp
+      val cardHDp = 304.dp
       val cardLeftDp = (geo.widthDp - cardWDp) * 0.5f
-      val cardTopDp = 120.dp
+      val cardTopDp = 96.dp
 
       val cardLeftPx = with(density) { cardLeftDp.toPx() }
       val cardTopPx = with(density) { cardTopDp.toPx() }
@@ -703,18 +708,39 @@ fun HudSettingsOverlayLayer(
                 if (shizukuAuthorized) onAutoGrantPermissions() else onRequestOrOpenShizuku()
               },
             )
+            val monetActive = monetUiState.status == MonetStatus.ACTIVE || monetUiState.isEnabledPersisted
+            val monetBusy = monetUiState.status == MonetStatus.APPLYING || monetUiState.status == MonetStatus.RESETTING
             CompactHudCard(
-              title = "RECHECK BRIDGE",
-              badge = if (shizukuAuthorized) "OK" else if (shizukuBinderAlive) "BIND" else "PING",
-              focused = shizukuAuthorized,
-              accent = accent,
+              title = when {
+                monetUiState.status == MonetStatus.APPLYING -> "APPLYING CRIMSON..."
+                monetUiState.status == MonetStatus.RESETTING -> "RESETTING MONET..."
+                monetActive -> "REAPPLY MK LXXXV OS"
+                else -> "APPLY MK LXXXV OS"
+              },
+              badge = if (monetActive) "ACTIVE" else "MONET",
+              focused = monetActive || shizukuAuthorized,
+              accent = CrimsonBright,
               titleSizeSp = 10.4f,
-              reveal = { phase(bodyReveal, 0.35f, 1.0f) },
-              enabled = isInteractive,
+              reveal = { phase(bodyReveal, 0.30f, 0.95f) },
+              enabled = isInteractive && !monetBusy,
               modifier = Modifier.fillMaxWidth().height(42.dp),
               onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onRefreshShizuku()
+                onApplyCrimsonMonet()
+              },
+            )
+            CompactHudCard(
+              title = if (monetActive) "RESET OS MONET" else "RECHECK BRIDGE",
+              badge = if (monetActive) "RESET" else if (shizukuAuthorized) "OK" else if (shizukuBinderAlive) "BIND" else "PING",
+              focused = shizukuAuthorized && !monetActive,
+              accent = accent,
+              titleSizeSp = 10.4f,
+              reveal = { phase(bodyReveal, 0.35f, 1.0f) },
+              enabled = isInteractive && !monetBusy,
+              modifier = Modifier.fillMaxWidth().height(42.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (monetActive) onResetMonet() else onRefreshShizuku()
               },
             )
           }
