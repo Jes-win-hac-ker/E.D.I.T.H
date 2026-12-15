@@ -220,7 +220,7 @@ class MonetThemeManager(private val context: Context) {
           entries[match.groupValues[1]] = match.groupValues[2]
         }
       }
-      entries["android.theme.customization.theme_style"] = "\"MOTO\""
+      entries["android.theme.customization.theme_style"] = "\"CONTENT\""
       entries["android.theme.customization.color_source"] = "\"home_wallpaper\""
       entries["android.theme.customization.color_both"] = "\"1\""
       entries["android.theme.customization.system_palette"] = "\"E01432\""
@@ -402,8 +402,8 @@ class MonetThemeManager(private val context: Context) {
         val currentJson = service.readThemeCustomizationJson()
         val isAlreadyCrimsonMoto = try {
           val obj = JSONObject(currentJson)
-          obj.optString("android.theme.customization.theme_style") == "MOTO" &&
-            obj.optString("android.theme.customization.system_palette").equals("DC143C", ignoreCase = true)
+          obj.optString("android.theme.customization.theme_style") == "CONTENT" &&
+            obj.optString("android.theme.customization.system_palette").equals("E01432", ignoreCase = true)
         } catch (_: Exception) {
           false
         }
@@ -415,7 +415,10 @@ class MonetThemeManager(private val context: Context) {
           prefs.edit().putString(KEY_BACKUP_CONTRAST_LEVEL, prevContrast.ifBlank { "0.0" }).apply()
         }
         service.ensureNightModeYes()
-        service.writeSecureSetting("contrast_level", "1.0")
+        // Material 3 CONTENT style with contrast_level=-0.2 shifts Android 15 SystemUI's
+        // dark shade tiles from pastel #FFDAD8 to deep saturated crimson #A6001F while keeping
+        // tile icons legible (#FF9895) without requiring root idmap2d overrides.
+        service.writeSecureSetting("contrast_level", "-0.2")
 
         val updatedJson = buildPreservedMonetSettingsJson(currentJson, System.currentTimeMillis())
         service.writeThemeCustomizationJson(updatedJson)
