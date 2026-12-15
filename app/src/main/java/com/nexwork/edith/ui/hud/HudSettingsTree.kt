@@ -138,7 +138,7 @@ private class SettingsTreeGeometry(
       fullH = screenHeight.toPx().coerceAtLeast(1f)
       cx = fullW * 0.5f
 
-      val globeApexDp = screenHeight * 0.64f
+      val globeApexDp = screenHeight * 0.54f
       val clockTopDp = (globeApexDp - 82.dp).coerceAtLeast(66.dp)
       val arcZenithDp = clockTopDp + 72.dp
       arcZenithY = arcZenithDp.toPx()
@@ -146,7 +146,7 @@ private class SettingsTreeGeometry(
       val aspect = fullW / fullH
       val tanHalfFov = tan(Math.toRadians(22.5)).toFloat()
       val halfH = 280f * tanHalfFov
-      val apexWorldY = -10f - 0.30f * halfH
+      val apexWorldY = -10f - 0.10f * halfH
       val horizonScale = (aspect * 2.18f).coerceIn(0.86f, 1.22f)
       val globeWorldRadius = 75f * horizonScale
       val globeWorldY = apexWorldY - globeWorldRadius

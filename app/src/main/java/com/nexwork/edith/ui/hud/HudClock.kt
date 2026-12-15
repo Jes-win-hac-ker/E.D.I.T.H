@@ -223,7 +223,7 @@ fun HudClock(
           val aspect = fullW / fullH
           val tanHalfFov = tan(Math.toRadians(22.5)).toFloat()
           val halfH = 280f * tanHalfFov
-          val apexWorldY = -10f - 0.30f * halfH
+          val apexWorldY = -10f - 0.10f * halfH
           val horizonScale = (aspect * 2.18f).coerceIn(0.86f, 1.22f)
           val globeWorldRadius = 75f * horizonScale
           val globeWorldY = apexWorldY - globeWorldRadius

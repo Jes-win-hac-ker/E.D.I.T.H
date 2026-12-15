@@ -455,7 +455,7 @@ fun MainScreen(
 
             val wasAmbientCentered = isAmbientCenteredState.value ||
               (downTimeMs - lastAmbientWakeMs < 350L)
-            val onHorizonDome = normStartY >= 0.58f
+            val onHorizonDome = normStartY >= 0.48f
             val onCenteredSphere = wasAmbientCentered &&
               kotlin.math.hypot(normStartX - 0.5f, (startY - screenHeight * 0.52f) / screenWidth) <= 0.26f
             val startedOnGlobe = onHorizonDome || onCenteredSphere
