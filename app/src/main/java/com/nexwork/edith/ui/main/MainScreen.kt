@@ -820,6 +820,11 @@ fun MainScreen(
       onOpenUsageSettings = viewModel::openUsageAccessSettings,
       onOpenNotificationSettings = viewModel::openNotificationAccessSettings,
       onCheckOta = { viewModel.checkForUpdates(force = true) },
+      shizukuBinderAlive = state.shizukuBinderAlive,
+      shizukuAuthorized = state.shizukuControlAuthorized,
+      onRequestOrOpenShizuku = viewModel::requestOrOpenShizuku,
+      onAutoGrantPermissions = viewModel::autoGrantPermissionsViaShizuku,
+      onRefreshShizuku = viewModel::refreshShizukuBridge,
       choreographer = settingsChoreographer,
       modifier = Modifier.zIndex(3f),
     )

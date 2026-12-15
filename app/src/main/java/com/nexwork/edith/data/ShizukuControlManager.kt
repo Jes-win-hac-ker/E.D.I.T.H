@@ -44,6 +44,10 @@ class ShizukuControlManager(private val context: Context) {
 
   private val serviceMutex = Mutex()
 
+  init {
+    ensureBinderDeathHookRegistered()
+  }
+
   /**
    * Returns `true` when the Shizuku binder is reachable and this package already holds
    * Shizuku runtime permission without prompting the user.
@@ -186,7 +190,12 @@ class ShizukuControlManager(private val context: Context) {
     cachedControlService?.let { existing ->
       val alive = runCatching { existing.asBinder().pingBinder() }.getOrDefault(false)
       if (alive) {
-        return runCatching { block(existing) }.getOrNull()
+        val attempt = runCatching { block(existing) }
+        if (attempt.isSuccess) return attempt.getOrNull()
+        // If the remote call failed because the cached binder died mid-call, fall through to rebind once.
+        if (runCatching { existing.asBinder().pingBinder() }.getOrDefault(false)) {
+          return null
+        }
       }
       cachedControlService = null
     }
@@ -244,6 +253,26 @@ class ShizukuControlManager(private val context: Context) {
 
     @Volatile
     private var cachedControlService: IShizukuControlService? = null
+
+    @Volatile
+    private var binderDeathHookRegistered: Boolean = false
+
+    private fun ensureBinderDeathHookRegistered() {
+      if (binderDeathHookRegistered) return
+      synchronized(this) {
+        if (binderDeathHookRegistered) return
+        binderDeathHookRegistered = true
+        runCatching {
+          Shizuku.addBinderDeadListener {
+            cachedControlService = null
+          }
+        }
+      }
+    }
+
+    fun invalidateCachedBinder() {
+      cachedControlService = null
+    }
 
     fun isShizukuBinderAlive(): Boolean =
       runCatching { Shizuku.pingBinder() }.getOrDefault(false)

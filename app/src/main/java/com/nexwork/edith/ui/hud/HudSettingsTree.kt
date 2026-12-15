@@ -492,6 +492,11 @@ fun HudSettingsOverlayLayer(
   onOpenUsageSettings: () -> Unit,
   onOpenNotificationSettings: () -> Unit,
   onCheckOta: () -> Unit,
+  shizukuBinderAlive: Boolean = false,
+  shizukuAuthorized: Boolean = false,
+  onRequestOrOpenShizuku: () -> Unit = {},
+  onAutoGrantPermissions: () -> Unit = {},
+  onRefreshShizuku: () -> Unit = {},
   choreographer: HudSettingsChoreographyController = rememberHudSettingsChoreographer(stage),
   modifier: Modifier = Modifier,
 ) {
@@ -595,12 +600,12 @@ fun HudSettingsOverlayLayer(
         )
       }
     } else if (activeStage == SettingsStage.SHIZUKU_PLACEHOLDER) {
-      // Standby Branch 02 (SHIZUKU): laser starts from exact sunken Card 02 top center
+      // Branch 02 (SHIZUKU): live bridge status, authorization & privileged permission controls
       val origin = geo.sunkenCardTopCenter(1)
       val cardWDp = (geo.widthDp - 56.dp).coerceIn(220.dp, 312.dp)
-      val cardHDp = 128.dp
+      val cardHDp = 244.dp
       val cardLeftDp = (geo.widthDp - cardWDp) * 0.5f
-      val cardTopDp = 154.dp
+      val cardTopDp = 120.dp
 
       val cardLeftPx = with(density) { cardLeftDp.toPx() }
       val cardTopPx = with(density) { cardTopDp.toPx() }
@@ -653,18 +658,64 @@ fun HudSettingsOverlayLayer(
             .height(cardHDp)
             .padding(14.dp),
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val statusTitle = when {
+              shizukuAuthorized -> "ONLINE // UID 2000"
+              shizukuBinderAlive -> "READY // GRANT PERM"
+              else -> "OFFLINE // STOPPED"
+            }
+            val statusCopy = when {
+              shizukuAuthorized -> "Privileged shell, silent OTA & auto-grant active."
+              shizukuBinderAlive -> "Shizuku daemon running. Tap to grant E.D.I.T.H access."
+              else -> "Shizuku daemon not running. Open Shizuku to start it."
+            }
             HudHeaderDecryptBlock(
               eyebrow = "SYS.02 // SHIZUKU BRIDGE",
-              title = "STANDBY // OS MONET",
+              title = statusTitle,
               reveal = { phase(bodyReveal, 0f, 0.72f) },
-              accent = accent,
+              accent = if (shizukuAuthorized) accent else if (shizukuBinderAlive) style.semanticWarn else CrimsonBright,
             )
             Text(
-              text = "Reserved for OS-wide Monet palette & voice styling.",
+              text = statusCopy,
               color = TextSilver.copy(alpha = phase(bodyReveal, 0.35f, 1.0f)),
-              fontSize = 11.5.sp,
-              lineHeight = 15.sp,
+              fontSize = 11.sp,
+              lineHeight = 14.5.sp,
+            )
+            CompactHudCard(
+              title = when {
+                shizukuAuthorized -> "AUTO-GRANT PERMS"
+                shizukuBinderAlive -> "AUTHORIZE E.D.I.T.H"
+                else -> "OPEN SHIZUKU"
+              },
+              badge = when {
+                shizukuAuthorized -> "RUN"
+                shizukuBinderAlive -> "GRANT"
+                else -> "START"
+              },
+              focused = true,
+              accent = accent,
+              titleSizeSp = 10.4f,
+              reveal = { phase(bodyReveal, 0.25f, 0.90f) },
+              enabled = isInteractive,
+              modifier = Modifier.fillMaxWidth().height(42.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (shizukuAuthorized) onAutoGrantPermissions() else onRequestOrOpenShizuku()
+              },
+            )
+            CompactHudCard(
+              title = "RECHECK BRIDGE",
+              badge = if (shizukuAuthorized) "OK" else if (shizukuBinderAlive) "BIND" else "PING",
+              focused = shizukuAuthorized,
+              accent = accent,
+              titleSizeSp = 10.4f,
+              reveal = { phase(bodyReveal, 0.35f, 1.0f) },
+              enabled = isInteractive,
+              modifier = Modifier.fillMaxWidth().height(42.dp),
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onRefreshShizuku()
+              },
             )
           }
         }

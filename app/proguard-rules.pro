@@ -7,6 +7,7 @@
 # Preserve Shizuku AIDL user-service implementations & Binder interfaces
 -keep class com.nexwork.edith.data.ShizukuControlService { *; }
 -keep class com.nexwork.edith.data.ShizukuMonetService { *; }
+-keep class com.nexwork.edith.data.ShizukuInstallService { *; }
 -keep class * implements android.os.IInterface { *; }
 -keep class rikka.shizuku.** { *; }
 

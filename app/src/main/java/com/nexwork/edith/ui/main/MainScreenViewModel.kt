@@ -13,6 +13,7 @@ import com.nexwork.edith.data.MonetUiState
 import com.nexwork.edith.data.OtaState
 import com.nexwork.edith.data.OtaUpdater
 import com.nexwork.edith.data.ShizukuControlManager
+import rikka.shizuku.Shizuku
 import com.nexwork.edith.data.WeatherRepository
 import com.nexwork.edith.model.AppEntry
 import com.nexwork.edith.model.AppFootprint
@@ -70,6 +71,7 @@ data class LauncherHomeState(
   val weather: WeatherCondition = WeatherCondition.PARTLY_CLOUDY,
   val liveWeather: LiveWeather? = null,
   val commandHint: String? = null,
+  val shizukuBinderAlive: Boolean = false,
   val shizukuControlAuthorized: Boolean = false,
   val telemetry: DeviceTelemetry = DeviceTelemetry(),
   val notificationCounts: Map<String, Int> = emptyMap(),
@@ -107,6 +109,28 @@ class MainScreenViewModel(
   private var monetJob: Job? = null
   private var monetEnsureJob: Job? = null
   private var shizukuControlManager: ShizukuControlManager? = null
+  private var shizukuListenersRegistered: Boolean = false
+
+  private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+    monetThemeManager?.refreshShizukuState()
+    syncShizukuControlAndPermissions()
+  }
+
+  private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
+    ShizukuControlManager.invalidateCachedBinder()
+    monetThemeManager?.refreshShizukuState()
+    _launcherState.update {
+      it.copy(
+        shizukuBinderAlive = false,
+        shizukuControlAuthorized = false,
+      )
+    }
+  }
+
+  private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+    monetThemeManager?.refreshShizukuState()
+    syncShizukuControlAndPermissions()
+  }
   private var weatherJob: Job? = null
   private var controlJob: Job? = null
 
@@ -132,6 +156,14 @@ class MainScreenViewModel(
     }
     if (shizukuControlManager == null) {
       shizukuControlManager = ShizukuControlManager(appCtx)
+    }
+    if (!shizukuListenersRegistered) {
+      shizukuListenersRegistered = true
+      runCatching {
+        Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
+        Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+      }
     }
     if (otaUpdater == null) {
       otaUpdater = OtaUpdater(appCtx).also {
@@ -160,8 +192,14 @@ class MainScreenViewModel(
   private fun syncShizukuControlAndPermissions() {
     val manager = shizukuControlManager ?: return
     viewModelScope.launch {
+      val binderAlive = ShizukuControlManager.isShizukuBinderAlive()
       val authorized = manager.isShizukuAuthorized()
-      _launcherState.update { it.copy(shizukuControlAuthorized = authorized) }
+      _launcherState.update {
+        it.copy(
+          shizukuBinderAlive = binderAlive,
+          shizukuControlAuthorized = authorized,
+        )
+      }
       if (authorized &&
         (!launcherRepository.hasUsageStatsPermission() || !launcherRepository.hasNotificationListenerAccess())
       ) {
@@ -169,6 +207,39 @@ class MainScreenViewModel(
         refreshLauncherData()
       }
     }
+  }
+
+  fun refreshShizukuBridge() {
+    monetThemeManager?.refreshShizukuState()
+    syncShizukuControlAndPermissions()
+  }
+
+  fun requestOrOpenShizuku() {
+    val ctx = appContext ?: return
+    ShizukuControlManager.requestOrOpenShizuku(ctx)
+    refreshShizukuBridge()
+  }
+
+  fun autoGrantPermissionsViaShizuku() {
+    val manager = shizukuControlManager ?: return
+    viewModelScope.launch {
+      val result = manager.autoGrantPermissionsIfReady()
+      refreshLauncherData()
+      refreshShizukuBridge()
+      _feedbackEvents.tryEmit(HudFeedbackEvent(result.formatStatusMessage()))
+    }
+  }
+
+  override fun onCleared() {
+    if (shizukuListenersRegistered) {
+      runCatching {
+        Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
+        Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+      }
+      shizukuListenersRegistered = false
+    }
+    super.onCleared()
   }
 
   fun refreshWeather(forceRefresh: Boolean = false, announceResult: Boolean = false) {
