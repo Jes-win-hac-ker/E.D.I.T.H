@@ -227,6 +227,9 @@
             let activeUntilMs = performance.now() + 1400;
             let lastRenderMs = performance.now();
             let elapsed = 0;
+            let lastActivityMs = performance.now();
+            const IDLE_FRAME_MS = 100;
+            const IDLE_SLEEP_MS = 4000;
 
             function scheduleNextFrame(delayMs) {
                 if (isPageHidden || rafId) return;
@@ -249,6 +252,7 @@
 
             function wakeLoop(durationMs) {
                 const now = performance.now();
+                lastActivityMs = now;
                 activeUntilMs = Math.max(activeUntilMs, now + (durationMs || 900));
                 if (now - lastRenderMs > 120) {
                     lastRenderMs = now - 16;
@@ -635,9 +639,12 @@
                 }
 
                 if (!hasActiveMotion) {
+                    if (rawNow - lastActivityMs > IDLE_SLEEP_MS) {
+                        return;
+                    }
                     const sinceLast = rawNow - lastRenderMs;
-                    if (sinceLast < 32) {
-                        scheduleNextFrame(Math.ceil(32 - sinceLast));
+                    if (sinceLast < IDLE_FRAME_MS) {
+                        scheduleNextFrame(Math.ceil(IDLE_FRAME_MS - sinceLast));
                         return;
                     }
                 }
@@ -813,7 +820,7 @@
                 if (searchModeActive && !keepFast) {
                     return;
                 }
-                scheduleNextFrame(keepFast ? 0 : 32);
+                scheduleNextFrame(keepFast ? 0 : IDLE_FRAME_MS);
             }
 
             if (typeof document !== 'undefined') {

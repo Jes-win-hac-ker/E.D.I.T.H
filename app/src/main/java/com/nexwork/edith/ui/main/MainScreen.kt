@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
@@ -623,45 +624,68 @@ fun MainScreen(
         .fillMaxSize()
         .zIndex(0.5f)
         .drawWithCache {
-          onDrawBehind {
-            val scanSpacing = 3.dp.toPx()
-            val scanAlpha = 0.03f
-            val scanPaint = Paint().apply {
-              this.color = Color.White.copy(alpha = scanAlpha)
-            }
-            val gridPaint = Paint().apply {
-              this.color = accentColor.copy(alpha = 0.025f)
-            }
-            val gridStrokeWidth = 0.5f.dp.toPx()
-            gridPaint.strokeWidth = gridStrokeWidth
-            gridPaint.style = PaintingStyle.Stroke
+          val scanSpacing = 3.dp.toPx().coerceAtLeast(1f)
+          val scanLine = 1.dp.toPx().coerceAtMost(scanSpacing)
+          val scanAlpha = 0.03f
+          val scanColor = android.graphics.Color.argb(
+            (255 * scanAlpha * 1.5f).toInt().coerceIn(0, 255),
+            255,
+            255,
+            255,
+          )
+          val scanPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+              0f,
+              0f,
+              0f,
+              scanSpacing,
+              intArrayOf(scanColor, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+              floatArrayOf(0f, (scanLine / scanSpacing).coerceIn(0.02f, 1f), 1f),
+              android.graphics.Shader.TileMode.REPEAT,
+            )
+          }
 
-            for (y in 0 until size.height.toInt() step scanSpacing.toInt()) {
-              drawRect(
-                brush = Brush.verticalGradient(
-                  listOf(Color.White.copy(alpha = scanAlpha * 1.5f), Color.Transparent),
-                ),
-                size = Size(size.width, 1.dp.toPx()),
-                topLeft = Offset(0f, y.toFloat()),
-              )
-            }
-            val gridSpacing = 60.dp.toPx()
-            for (x in gridSpacing.toInt() until size.width.toInt() step gridSpacing.toInt()) {
-              drawLine(
-                color = gridPaint.color,
-                start = Offset(x.toFloat(), 0f),
-                end = Offset(x.toFloat(), size.height),
-                strokeWidth = gridStrokeWidth,
-              )
-            }
-            for (y in gridSpacing.toInt() until size.height.toInt() step gridSpacing.toInt()) {
-              drawLine(
-                color = gridPaint.color,
-                start = Offset(0f, y.toFloat()),
-                end = Offset(size.width, y.toFloat()),
-                strokeWidth = gridStrokeWidth,
-              )
-            }
+          val gridSpacing = 60.dp.toPx().coerceAtLeast(1f)
+          val gridStroke = 0.5.dp.toPx().coerceAtMost(gridSpacing)
+          val gridColor = accentColor.copy(alpha = 0.025f)
+          val gridArgb = android.graphics.Color.argb(
+            (255 * gridColor.alpha).toInt().coerceIn(0, 255),
+            (gridColor.red * 255).toInt().coerceIn(0, 255),
+            (gridColor.green * 255).toInt().coerceIn(0, 255),
+            (gridColor.blue * 255).toInt().coerceIn(0, 255),
+          )
+          val gridLineFrac = (gridStroke / gridSpacing).coerceIn(0.02f, 1f)
+          val gridVPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+              0f,
+              0f,
+              gridSpacing,
+              0f,
+              intArrayOf(gridArgb, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+              floatArrayOf(0f, gridLineFrac, 1f),
+              android.graphics.Shader.TileMode.REPEAT,
+            )
+          }
+          val gridHPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+              0f,
+              0f,
+              0f,
+              gridSpacing,
+              intArrayOf(gridArgb, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+              floatArrayOf(0f, gridLineFrac, 1f),
+              android.graphics.Shader.TileMode.REPEAT,
+            )
+          }
+
+          onDrawBehind {
+            val canvas = drawContext.canvas.nativeCanvas
+            canvas.drawRect(0f, 0f, size.width, size.height, scanPaint)
+            canvas.save()
+            canvas.translate(gridSpacing, gridSpacing)
+            canvas.drawRect(0f, 0f, size.width, size.height, gridVPaint)
+            canvas.drawRect(0f, 0f, size.width, size.height, gridHPaint)
+            canvas.restore()
           }
         },
     )
