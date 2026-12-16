@@ -2,12 +2,13 @@ package com.nexwork.edith.ui.hud
 
 import android.graphics.Paint
 import android.graphics.Typeface
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -17,10 +18,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextSilver
+import com.nexwork.edith.ui.motion.EdithMotion
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.hudPressable
 import kotlin.math.roundToInt
 
 /**
@@ -50,7 +58,14 @@ internal fun CompactHudCard(
   val style = LocalLauncherStyle.current
   val curStyle = rememberUpdatedState(style)
   val curAccent = rememberUpdatedState(accent)
-  val curFocused = rememberUpdatedState(focused)
+  val reduceMotion = LocalHudReduceMotion.current
+  val focusAnim by animateFloatAsState(
+    targetValue = if (focused) 1f else 0f,
+    animationSpec = EdithMotion.stateSpec(reduceMotion),
+    label = "compactHudCardFocus",
+  )
+  val curFocus = rememberUpdatedState(focusAnim.coerceIn(0f, 1f))
+  val curEnabled = rememberUpdatedState(enabled)
   val curSwatch = rememberUpdatedState(swatchColor)
   val curPip = rememberUpdatedState(pipColor)
   val curTitle = rememberUpdatedState(title)
@@ -70,15 +85,26 @@ internal fun CompactHudCard(
     monoPaint(density, 8.2f, 0.8f, Paint.Align.LEFT, 220, style.telemetryTypeface, style.fontScale)
   }
 
+  val semanticsLabel = listOfNotNull(eyebrow, title, badge).joinToString(", ")
+  val semanticsState = when {
+    !enabled -> "Disabled"
+    focused -> "Selected"
+    else -> null
+  }
+  val interaction = remember { MutableInteractionSource() }
   val clickMod = if (onClick != null) {
-    Modifier.clickable(
-      interactionSource = remember { MutableInteractionSource() },
-      indication = null,
+    Modifier.hudPressable(
+      interactionSource = interaction,
       enabled = enabled,
+      contentDescription = semanticsLabel,
+      stateDescription = semanticsState,
       onClick = onClick,
     )
   } else {
-    Modifier
+    Modifier.semantics {
+      contentDescription = semanticsLabel
+      if (semanticsState != null) stateDescription = semanticsState
+    }
   }
 
   Box(
@@ -169,7 +195,7 @@ internal fun CompactHudCard(
           val p = reveal().coerceIn(0f, 1f)
           if (p <= 0.001f) return@onDrawBehind
 
-          val isFocused = curFocused.value
+          val focus = curFocus.value
           val activeStyle = curStyle.value
           val activeAccent = curAccent.value
           val trace = phase(p, 0f, 1.00f)
@@ -179,13 +205,13 @@ internal fun CompactHudCard(
           val badgeP = phase(p, 0.18f, 0.64f)
           val pipP = phase(p, 0.06f, 0.38f)
 
-          val plateAlpha = if (isFocused) 0.90f else 0.78f
+          val plateAlpha = 0.78f + (0.90f - 0.78f) * focus
           val plateBrush = Brush.verticalGradient(
             listOf(activeStyle.voidTop.copy(alpha = plateAlpha), activeStyle.voidBottom.copy(alpha = plateAlpha)),
           )
           val sheenBrush = Brush.verticalGradient(
             listOf(
-              activeAccent.copy(alpha = if (isFocused) activeStyle.plateTintAlpha * 1.45f else activeStyle.plateTintAlpha * 0.55f),
+              activeAccent.copy(alpha = activeStyle.plateTintAlpha * (0.55f + (1.45f - 0.55f) * focus)),
               Color.Transparent,
             ),
           )
@@ -202,7 +228,7 @@ internal fun CompactHudCard(
           curSwatch.value?.let { sw ->
             if (pipP > 0f) {
               drawRect(
-                color = sw.copy(alpha = (if (isFocused) 1f else 0.78f) * pipP),
+                color = sw.copy(alpha = (0.78f + 0.22f * focus) * pipP),
                 topLeft = Offset(padX, swatchTop),
                 size = Size(swatchSize, swatchSize),
               )
@@ -220,7 +246,7 @@ internal fun CompactHudCard(
           }
 
           if (shownEyebrow != null && eyebrowP > 0f) {
-            val eColor = if (isFocused) activeAccent else TextSilver.copy(alpha = 0.68f)
+            val eColor = lerp(TextSilver.copy(alpha = 0.68f), activeAccent, focus)
             eyebrowPaint.color = android.graphics.Color.argb(
               (255 * eColor.alpha).roundToInt(),
               (eColor.red * 255).roundToInt(),
@@ -231,16 +257,19 @@ internal fun CompactHudCard(
           }
 
           if (titleP > 0f) {
-            titlePaint.color = if (centered && isFocused) {
-              android.graphics.Color.argb(
-                255,
-                (activeAccent.red * 255).roundToInt(),
-                (activeAccent.green * 255).roundToInt(),
-                (activeAccent.blue * 255).roundToInt(),
-              )
-            } else {
-              android.graphics.Color.argb(if (isFocused) 255 else 235, 248, 250, 252)
-            }
+            val titleWhite = Color(
+              red = 248f / 255f,
+              green = 250f / 255f,
+              blue = 252f / 255f,
+              alpha = (235f + 20f * focus) / 255f,
+            )
+            val titleColor = if (centered) lerp(titleWhite, activeAccent, focus) else titleWhite
+            titlePaint.color = android.graphics.Color.argb(
+              (255 * titleColor.alpha).roundToInt(),
+              (titleColor.red * 255).roundToInt(),
+              (titleColor.green * 255).roundToInt(),
+              (titleColor.blue * 255).roundToInt(),
+            )
             drawDecrypt(
               text = shownTitle,
               progress = titleP,
@@ -253,7 +282,7 @@ internal fun CompactHudCard(
           }
 
           if (bText != null && badgeP > 0f) {
-            val bColor = if (isFocused) activeAccent else TextSilver.copy(alpha = 0.72f)
+            val bColor = lerp(TextSilver.copy(alpha = 0.72f), activeAccent, focus)
             badgePaint.color = android.graphics.Color.argb(
               (255 * bColor.alpha).roundToInt(),
               (bColor.red * 255).roundToInt(),
@@ -263,15 +292,20 @@ internal fun CompactHudCard(
             drawDecrypt(bText, badgeP, seed + 43, badgePaint, badgeX, badgeBaseline)
           }
 
-          val bracketTint = Color.White.copy(alpha = if (isFocused) 0.96f else 0.56f)
+          val bracketTint = Color.White.copy(alpha = 0.56f + (0.96f - 0.56f) * focus)
+          val trTint = activeAccent.copy(
+            alpha = activeStyle.idleBorderAlpha +
+              (activeStyle.focusedBorderAlpha - activeStyle.idleBorderAlpha) * focus,
+          )
+          val blTint = lerp(bracketTint, activeAccent.copy(alpha = activeStyle.idleBorderAlpha), focus)
           drawCompactHudBrackets(
             trace = trace,
             cornerAt = cornerAt,
             barPx = bar,
             scale = bracketScale,
             tint = bracketTint,
-            trTint = if (isFocused) activeAccent.copy(alpha = activeStyle.focusedBorderAlpha) else activeAccent.copy(alpha = activeStyle.idleBorderAlpha),
-            blTint = if (isFocused) activeAccent.copy(alpha = activeStyle.idleBorderAlpha) else bracketTint,
+            trTint = trTint,
+            blTint = blTint,
           )
 
           drawDualTracedRect(
@@ -279,13 +313,19 @@ internal fun CompactHudCard(
             height = keylineH,
             progress = trace,
             strokeWidth = stroke,
-            color = if (isFocused) {
-              activeAccent.copy(alpha = activeStyle.focusedBorderAlpha)
-            } else {
-              activeAccent.copy(alpha = activeStyle.idleBorderAlpha * 0.72f)
-            },
+            color = activeAccent.copy(
+              alpha = activeStyle.idleBorderAlpha * 0.72f +
+                (activeStyle.focusedBorderAlpha - activeStyle.idleBorderAlpha * 0.72f) * focus,
+            ),
             head = if (trace in 0.02f..0.98f) 1f else 0f,
           )
+
+          if (!curEnabled.value) {
+            val dim = phase(p, 0.85f, 1f)
+            if (dim > 0f) {
+              drawRect(Color.Black.copy(alpha = 0.42f * dim))
+            }
+          }
         }
       },
   )

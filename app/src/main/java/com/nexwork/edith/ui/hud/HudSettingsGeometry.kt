@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nexwork.edith.ui.layout.LauncherResponsive
 import kotlin.math.asin
 import kotlin.math.tan
 
@@ -33,8 +34,12 @@ internal class SettingsTreeGeometry(
 
   val sideMarginDp: Dp = 14.dp
   val boxGapDp: Dp = 10.dp
-  val rootBoxWDp: Dp = ((screenWidth - sideMarginDp * 2 - boxGapDp * 2) / 3f).coerceAtLeast(88.dp)
+  val settingsContentWidthDp: Dp = LauncherResponsive.settingsContentWidth(screenWidth, sideMarginDp)
+  val rootBoxWDp: Dp = ((settingsContentWidthDp - boxGapDp * 2) / 3f).coerceAtLeast(88.dp)
   val rootBoxHDp: Dp = 78.dp
+  val rootRowLeftDp: Dp = ((screenWidth - (rootBoxWDp * 3 + boxGapDp * 2)) * 0.5f).coerceAtLeast(0.dp)
+  val overlayContentWidthDp: Dp = screenWidth.coerceAtMost(LauncherResponsive.ContentMaxWidth)
+  val overlayOriginXDp: Dp = ((screenWidth - overlayContentWidthDp) * 0.5f).coerceAtLeast(0.dp)
   val rootRowTopDp: Dp
 
   val rootRowTopY: Float
@@ -43,6 +48,7 @@ internal class SettingsTreeGeometry(
   val rootBoxW: Float
   val rootBoxH: Float
   val sideMarginPx: Float
+  val rootRowLeftPx: Float
   val boxGapPx: Float
   val rootStemSplitY: Float
   val rootDropPx: Float
@@ -80,6 +86,7 @@ internal class SettingsTreeGeometry(
       rootBoxW = rootBoxWDp.toPx()
       rootBoxH = rootBoxHDp.toPx()
       sideMarginPx = sideMarginDp.toPx()
+      rootRowLeftPx = rootRowLeftDp.toPx()
       boxGapPx = boxGapDp.toPx()
       rootRowBottomY = rootRowTopY + rootBoxH
       rootRowCenterY = rootRowTopY + rootBoxH * 0.5f
@@ -89,7 +96,7 @@ internal class SettingsTreeGeometry(
   }
 
   fun rootCardCenterX(index: Int): Float =
-    sideMarginPx + index * (rootBoxW + boxGapPx) + rootBoxW * 0.5f
+    rootRowLeftPx + index * (rootBoxW + boxGapPx) + rootBoxW * 0.5f
 
   fun sunkenCardTopCenter(index: Int): Offset {
     val rawCx = rootCardCenterX(index)

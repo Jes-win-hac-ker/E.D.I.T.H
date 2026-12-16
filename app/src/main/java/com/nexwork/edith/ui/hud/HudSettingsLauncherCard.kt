@@ -87,7 +87,7 @@ internal fun LauncherDetailCardContent(
             titleSizeSp = 10.0f,
             reveal = { staggeredReveal(reveal(), idx + 1, totalSteps, stagger = 0.12f) },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(38.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             onClick = { onAccentChange(preset) },
           )
         }
@@ -111,7 +111,7 @@ internal fun LauncherDetailCardContent(
               centerText = true,
               reveal = { staggeredReveal(reveal(), presets.size + 2, totalSteps, stagger = 0.12f) },
               enabled = enabled,
-              modifier = Modifier.weight(1f).height(34.dp),
+              modifier = Modifier.weight(1f).height(44.dp),
               onClick = { onIntensityChange(preset) },
             )
           }
@@ -135,7 +135,7 @@ internal fun LauncherDetailCardContent(
             titleTypefaceOverride = specimenTypeface,
             reveal = { staggeredReveal(reveal(), idx + 1, totalSteps, stagger = 0.11f) },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(36.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             onClick = { onFontChange(styleItem) },
           )
         }
@@ -158,7 +158,7 @@ internal fun LauncherDetailCardContent(
               centerText = true,
               reveal = { staggeredReveal(reveal(), styles.size + 2, totalSteps, stagger = 0.11f) },
               enabled = enabled,
-              modifier = Modifier.weight(1f).height(32.dp),
+              modifier = Modifier.weight(1f).height(44.dp),
               onClick = { onFontScopeChange(scopeItem) },
             )
           }
@@ -182,7 +182,7 @@ internal fun LauncherDetailCardContent(
               centerText = true,
               reveal = { staggeredReveal(reveal(), styles.size + 3, totalSteps, stagger = 0.11f) },
               enabled = enabled,
-              modifier = Modifier.weight(1f).height(32.dp),
+              modifier = Modifier.weight(1f).height(44.dp),
               onClick = { onFontScaleChange(scaleVal) },
             )
           }
@@ -251,7 +251,7 @@ internal fun LauncherDetailCardContent(
                 centerText = true,
                 reveal = { staggeredReveal(reveal(), 1 + rowIdx, totalSteps, stagger = 0.14f) },
                 enabled = enabled,
-                modifier = Modifier.weight(1f).height(34.dp),
+                modifier = Modifier.weight(1f).height(44.dp),
                 onClick = { onRefreshRateSelect(hzVal) },
               )
             }
@@ -286,7 +286,7 @@ internal fun LauncherDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 1, totalSteps, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(40.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onOpenHomeSettings,
         )
         CompactHudCard(
@@ -297,7 +297,7 @@ internal fun LauncherDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 2, totalSteps, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(40.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onOpenUsageSettings,
         )
         CompactHudCard(
@@ -308,7 +308,7 @@ internal fun LauncherDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 3, totalSteps, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(40.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onOpenNotificationSettings,
         )
         val (otaLabel, otaBadge, otaHighlight) = when (otaState) {

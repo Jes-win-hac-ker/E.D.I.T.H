@@ -43,15 +43,16 @@ internal fun <T> OrthogonalBranchTreeStage(
   val haptic = LocalHapticFeedback.current
   val density = LocalDensity.current
 
-  val trunkXDp = 16.dp
-  val leftCardXDp = 28.dp
+  val treeOriginDp = geo.overlayOriginXDp
+  val trunkXDp = treeOriginDp + 16.dp
+  val leftCardXDp = treeOriginDp + 28.dp
   val leftCardWDp = 116.dp
   val cardHeightDp = 52.dp
   val cardGapDp = 10.dp
   val topRowDp = 92.dp
   val rightElbowXDp = leftCardXDp + leftCardWDp + 10.dp
   val rightCardLeftDp = rightElbowXDp + 10.dp
-  val rightCardWDp = (geo.widthDp - rightCardLeftDp - 14.dp).coerceAtLeast(150.dp)
+  val rightCardWDp = (treeOriginDp + geo.overlayContentWidthDp - rightCardLeftDp - 14.dp).coerceAtLeast(150.dp)
   val rightCardHDp = cardHeightDp * sections.size + cardGapDp * (sections.size - 1).coerceAtLeast(0)
 
   val trunkXPx = with(density) { trunkXDp.toPx() }

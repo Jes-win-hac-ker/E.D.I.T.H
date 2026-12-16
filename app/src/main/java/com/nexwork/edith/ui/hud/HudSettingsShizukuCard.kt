@@ -94,7 +94,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 1, 2, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = { if (shizukuAuthorized) onAutoGrantPermissions() else onRequestOrOpenShizuku() },
         )
         CompactHudCard(
@@ -105,7 +105,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 2, 2, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onRefreshShizuku,
         )
       }
@@ -160,7 +160,7 @@ internal fun ShizukuDetailCardContent(
             titleSizeSp = 10.4f,
             reveal = { staggeredReveal(reveal(), idx + 1, fonts.size, stagger = 0.12f) },
             enabled = enabled && shizukuAuthorized,
-            modifier = Modifier.fillMaxWidth().height(40.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             onClick = { onSelectLockFont(pkg) },
           )
         }
@@ -187,7 +187,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 2, 3, stagger = 0.14f) },
           enabled = enabled && shizukuAuthorized,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onToggleLockClockStyle,
         )
         CompactHudCard(
@@ -198,7 +198,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 3, 3, stagger = 0.14f) },
           enabled = enabled && shizukuAuthorized,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onToggleLockMinimalNotifs,
         )
       }
@@ -212,7 +212,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 1, 3, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onToggleQuickWifi,
         )
         CompactHudCard(
@@ -223,7 +223,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 2, 3, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onToggleQuickBluetooth,
         )
         CompactHudCard(
@@ -234,7 +234,7 @@ internal fun ShizukuDetailCardContent(
           titleSizeSp = 10.4f,
           reveal = { staggeredReveal(reveal(), 3, 3, stagger = 0.14f) },
           enabled = enabled,
-          modifier = Modifier.fillMaxWidth().height(42.dp),
+          modifier = Modifier.fillMaxWidth().height(44.dp),
           onClick = onToggleQuickDnd,
         )
       }

@@ -25,6 +25,8 @@ import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.nexwork.edith.theme.EDITHTheme
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.rememberHudReduceMotion
 
 class MainActivity : ComponentActivity() {
   private var homeResetSignal by mutableIntStateOf(0)
@@ -93,11 +95,15 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       EDITHTheme {
+        val reduceMotion = rememberHudReduceMotion()
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = androidx.compose.ui.graphics.Color.Transparent,
         ) {
-          CompositionLocalProvider(LocalHomeResetSignal provides homeResetSignal) {
+          CompositionLocalProvider(
+            LocalHomeResetSignal provides homeResetSignal,
+            LocalHudReduceMotion provides reduceMotion,
+          ) {
             MainNavigation(homeResetSignal = homeResetSignal)
           }
         }

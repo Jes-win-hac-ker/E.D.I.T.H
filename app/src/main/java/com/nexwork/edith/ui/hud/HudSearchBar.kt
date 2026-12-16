@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
@@ -52,12 +52,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexwork.edith.model.AppEntry
@@ -65,6 +68,8 @@ import com.nexwork.edith.theme.Crimson
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextPureWhite
 import com.nexwork.edith.theme.TextSilver
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.hudPressable
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -96,10 +101,13 @@ fun HudSearchBar(
   useSystemIme: Boolean = false,
   hudKeyboardOpen: Boolean = false,
   onHudKeyboardVisibilityChange: (Boolean) -> Unit = {},
+  horizontalPadding: Dp = 18.dp,
+  topPadding: Dp = 70.dp,
 ) {
   val density = LocalDensity.current
   val haptic = LocalHapticFeedback.current
   val launcherStyle = LocalLauncherStyle.current
+  val reduceMotion = LocalHudReduceMotion.current
   val styleState = rememberUpdatedState(launcherStyle)
   val accentColor = rememberUpdatedState(launcherStyle.accent)
   val focusRequester = remember { FocusRequester() }
@@ -217,16 +225,20 @@ fun HudSearchBar(
 
   if (!mounted) return
 
-  val scanTransition = rememberInfiniteTransition(label = "searchArcScan")
-  val scanSweepState = scanTransition.animateFloat(
-    initialValue = -1f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 3200, easing = LinearEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "searchArcSweep",
-  )
+  val scanSweepState = if (reduceMotion) {
+    null
+  } else {
+    val scanTransition = rememberInfiniteTransition(label = "searchArcScan")
+    scanTransition.animateFloat(
+      initialValue = -1f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 3200, easing = LinearEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+      label = "searchArcSweep",
+    )
+  }
 
   val reveal = revealAnim.value
   val contentAlpha = if (isDismissing) {
@@ -245,7 +257,7 @@ fun HudSearchBar(
   Box(
     modifier
       .fillMaxWidth()
-      .padding(start = 18.dp, end = 18.dp, top = 70.dp)
+      .padding(start = horizontalPadding, end = horizontalPadding, top = topPadding)
       .height(78.dp)
       .graphicsLayer { alpha = if (reveal <= 0.001f) 0f else 1f }
       // Tapping the console area summons focus/keyboard even when opened in browse mode.
@@ -349,7 +361,7 @@ fun HudSearchBar(
                 drawCircle(Color.White.copy(alpha = 0.92f * arcAlpha), 1.4f.dp.toPx(), Offset(rx, ty))
               } else if (trace >= 0.985f && !isDismissing) {
                 // Travelling telemetry dot gliding smoothly along the inverted orbital arc
-                val sweepTheta = scanSweepState.value * maxTheta * 0.88f
+                val sweepTheta = (scanSweepState?.value ?: 0f) * maxTheta * 0.88f
                 val sx = cx + arcRadius * sin(sweepTheta)
                 val sy = arcCenterY - arcRadius * cos(sweepTheta)
                 val dotAlpha = if (typing) 0.88f else 0.45f
@@ -421,11 +433,12 @@ fun HudSearchBar(
         modifier = Modifier
           .align(Alignment.TopCenter)
           .width(180.dp)
-          .height(26.dp)
-          .clickable(
+          .height(44.dp)
+          .hudPressable(
             interactionSource = scopeExitInteraction,
-            indication = null,
             enabled = !isDismissing,
+            contentDescription = "Back to app index",
+            onClickLabel = "Exit group",
           ) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onExitGroup()
@@ -454,15 +467,21 @@ fun HudSearchBar(
       )
       Spacer(Modifier.width(8.dp))
       Box(modifier = Modifier.weight(1f)) {
-        val cursorBlink by scanTransition.animateFloat(
-          initialValue = 1f,
-          targetValue = 0f,
-          animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-          ),
-          label = "hudCursorBlink",
-        )
+        val cursorBlink = if (reduceMotion) {
+          1f
+        } else {
+          val blinkTransition = rememberInfiniteTransition(label = "hudCursorBlinkTransition")
+          val blink by blinkTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+              animation = tween(durationMillis = 520, easing = LinearEasing),
+              repeatMode = RepeatMode.Reverse,
+            ),
+            label = "hudCursorBlink",
+          )
+          blink
+        }
         BasicTextField(
           value = if (isOpen) textFieldValue else frozen,
           onValueChange = { newVal ->
@@ -499,7 +518,8 @@ fun HudSearchBar(
           ),
           modifier = Modifier
             .focusRequester(focusRequester)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .semantics { contentDescription = "Search apps and commands" },
           decorationBox = { innerTextField ->
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (shownText.isEmpty()) {
@@ -552,11 +572,11 @@ fun HudSearchBar(
       if (shownText.isNotEmpty()) {
         Box(
           modifier = Modifier
-            .size(34.dp)
-            .clickable(
+            .requiredSize(44.dp)
+            .hudPressable(
               interactionSource = clearInteraction,
-              indication = null,
               enabled = isOpen && !isDismissing,
+              contentDescription = "Clear search",
             ) {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               lastInteractionTimestamp = System.currentTimeMillis()

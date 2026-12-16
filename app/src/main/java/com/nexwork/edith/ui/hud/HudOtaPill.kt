@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +48,9 @@ import com.nexwork.edith.data.OtaState
 import com.nexwork.edith.theme.Crimson
 import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LocalLauncherStyle
+import com.nexwork.edith.ui.motion.EdithMotion
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.hudPressable
 import com.nexwork.edith.theme.TextPureWhite
 import kotlin.math.roundToInt
 
@@ -208,13 +211,14 @@ fun HudTelemetryRail(
   val styleState = rememberUpdatedState(launcherStyle)
   val accentColor = rememberUpdatedState(launcherStyle.accent)
 
+  val reduceMotion = LocalHudReduceMotion.current
   val animatedProgressState = animateFloatAsState(
     targetValue = (progressFraction ?: 0f).coerceIn(0f, 1f),
-    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+    animationSpec = EdithMotion.stateSpec(reduceMotion, EdithMotion.PROGRESS_MS),
     label = "hudRailProgress",
   )
 
-  val sweepPhaseState = if (isScanning && progressFraction == null) {
+  val sweepPhaseState = if (isScanning && progressFraction == null && !reduceMotion) {
     val sweepTransition = rememberInfiniteTransition(label = "hudRailSweep")
     sweepTransition.animateFloat(
       initialValue = 0f,
@@ -258,10 +262,12 @@ fun HudTelemetryRail(
       .fillMaxWidth()
       .height(44.dp)
       .graphicsLayer { alpha = if (reveal <= 0.001f) 0f else 1f }
-      .clickable(
+      .hudPressable(
         interactionSource = rowInteraction,
-        indication = null,
         enabled = !isDismissing && clickEnabled,
+        contentDescription = listOfNotNull(eyebrow, label, badge).joinToString(", "),
+        stateDescription = if (!clickEnabled) label else null,
+        onClickLabel = if (clickEnabled) "Open update action" else null,
       ) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
@@ -432,11 +438,11 @@ fun HudTelemetryRail(
         Spacer(Modifier.size(4.dp))
         Box(
           modifier = Modifier
-            .size(36.dp)
-            .clickable(
+            .requiredSize(44.dp)
+            .hudPressable(
               interactionSource = dismissInteraction,
-              indication = null,
               enabled = !isDismissing,
+              contentDescription = "Dismiss update notice",
             ) {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               onDismiss()

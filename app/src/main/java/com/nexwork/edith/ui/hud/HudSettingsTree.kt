@@ -280,7 +280,7 @@ fun HudSettingsRootLayer(
     if (cardsMaster > 0.005f) {
       Row(
         modifier = Modifier
-          .padding(start = geo.sideMarginDp, end = geo.sideMarginDp, top = geo.rootRowTopDp)
+          .padding(start = geo.rootRowLeftDp, end = geo.rootRowLeftDp, top = geo.rootRowTopDp)
           .fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(geo.boxGapDp),
       ) {

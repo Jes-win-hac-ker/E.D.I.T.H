@@ -45,6 +45,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -134,7 +139,7 @@ fun HudCardDeck(
     }
   }
   val peak = remember(pool) { pool.maxOfOrNull { it.usageMillis }?.coerceAtLeast(1L) ?: 1L }
-  val open = isOpen && pool.isNotEmpty() && (browse || typing)
+  val open = isOpen && (browse || typing)
 
   val scope = rememberCoroutineScope()
   val haptic = LocalHapticFeedback.current
@@ -280,7 +285,46 @@ fun HudCardDeck(
     }
   }
 
-  if (!mounted || pool.isEmpty()) return
+  if (!mounted) return
+  if (pool.isEmpty()) {
+    if (!open) return
+    val style = LocalLauncherStyle.current
+    val title = if (typing) "NO MATCH" else "NO APPS"
+    val hint = if (typing) {
+      "Try a different query, or press Back to reset."
+    } else {
+      "This group has no launchable apps."
+    }
+    Box(
+      modifier = modifier
+        .fillMaxWidth()
+        .semantics(mergeDescendants = true) { contentDescription = "$title. $hint" },
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .starkHudPlate(accent = style.accent, focused = true, plateAlpha = 0.88f)
+          .padding(horizontal = 18.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = title,
+          color = style.accent,
+          fontFamily = style.telemetryFontFamily,
+          fontSize = (11f * style.fontScale).sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 1.4.sp,
+        )
+        Text(
+          text = hint,
+          color = TextSilver.copy(alpha = 0.85f),
+          fontFamily = style.fontFamily,
+          fontSize = (12f * style.fontScale).sp,
+        )
+      }
+    }
+    return
+  }
 
   val steps = pool.size
   val last = steps - 1
@@ -291,11 +335,48 @@ fun HudCardDeck(
   val liveGrouped by rememberUpdatedState(activeGroup != null)
   val liveSwipePkg by rememberUpdatedState(swipePkg)
   val liveArmedPkg by rememberUpdatedState(armedPkg)
+  val focusedCard = pool.getOrNull(spot)
+  val focusedApp = (focusedCard as? DeckCard.App)?.entry
 
   BoxWithConstraints(
     modifier
       .fillMaxWidth()
-      .fillMaxHeight(),
+      .fillMaxHeight()
+      .semantics(mergeDescendants = true) {
+        contentDescription = when (focusedCard) {
+          is DeckCard.App -> "${focusedCard.entry.label}, app"
+          is DeckCard.Group -> "${focusedCard.group.name}, group of ${focusedCard.group.apps.size} apps"
+          null -> "App results"
+        }
+        semanticsOnClick(label = "Open") {
+          when (val card = focusedCard) {
+            is DeckCard.App -> {
+              onLaunchApp(card.entry)
+              onDismiss()
+            }
+            is DeckCard.Group -> onEnterGroup(card.group.name)
+            null -> Unit
+          }
+          true
+        }
+        if (focusedApp != null) {
+          val actions = mutableListOf(
+            CustomAccessibilityAction("App info") {
+              onOpenAppInfo(focusedApp)
+              true
+            },
+          )
+          if (!focusedApp.isSystemApp) {
+            actions.add(
+              CustomAccessibilityAction("Uninstall") {
+                onUninstallApp(focusedApp)
+                true
+              },
+            )
+          }
+          customActions = actions
+        }
+      },
   ) {
     val cardPx = with(density) { (maxWidth * 124f / 312f).toPx() }
     val followers = (pool.size - 1 - spot).coerceIn(0, 4)

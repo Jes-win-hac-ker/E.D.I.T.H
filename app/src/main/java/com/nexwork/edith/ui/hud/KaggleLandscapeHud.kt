@@ -21,7 +21,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,6 +59,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -75,6 +78,8 @@ import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextPureWhite
 import com.nexwork.edith.theme.TextSilver
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.hudPressable
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -124,6 +129,7 @@ fun KaggleLandscapeHud(
   val density = LocalDensity.current
   val style = LocalLauncherStyle.current
   val accent = style.accent
+  val reduceMotion = LocalHudReduceMotion.current
 
   val vault = remember(context) { KaggleVault(context) }
   val client = remember { KaggleClient() }
@@ -164,7 +170,7 @@ fun KaggleLandscapeHud(
   val hasRunningJobs = remember(snapshot.jobs) {
     snapshot.jobs.any { it.state == KaggleJobState.RUNNING }
   }
-  val runPulseState = if (hasRunningJobs && jobsFocused) {
+  val runPulseState = if (hasRunningJobs && jobsFocused && !reduceMotion) {
     val pulseTransition = rememberInfiniteTransition(label = "kaggleOrbitalPulse")
     pulseTransition.animateFloat(
       initialValue = 0.35f,
@@ -308,7 +314,9 @@ fun KaggleLandscapeHud(
                   }
                 }
               ),
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "Kaggle API token JSON" },
             )
           }
           if (keyError != null) {
@@ -523,8 +531,9 @@ private fun KaggleBigOrbitalRail(
   val density = LocalDensity.current
   val style = LocalLauncherStyle.current
   val accent = style.accent
+  val reduceMotion = LocalHudReduceMotion.current
 
-  val sweepPhaseState = if (isScanning && progressFraction == null) {
+  val sweepPhaseState = if (isScanning && progressFraction == null && !reduceMotion) {
     val sweepTransition = rememberInfiniteTransition(label = "kaggleBigSweep$seedOffset")
     sweepTransition.animateFloat(
       initialValue = 0f,
@@ -568,10 +577,12 @@ private fun KaggleBigOrbitalRail(
     modifier = Modifier
       .fillMaxWidth()
       .height(56.dp)
-      .clickable(
+      .hudPressable(
         interactionSource = interaction,
-        indication = null,
         enabled = !isRetracting,
+        contentDescription = listOfNotNull(eyebrow, label, badge).joinToString(", "),
+        stateDescription = if (isScanning) label else null,
+        onClickLabel = "Open action",
         onClick = onClick,
       )
       .drawBehind {
@@ -717,9 +728,10 @@ private fun OrbitalKaggleJobRow(
     modifier = Modifier
       .fillMaxWidth()
       .height(46.dp)
-      .clickable(
+      .hudPressable(
         interactionSource = interaction,
-        indication = null,
+        contentDescription = "${job.title}, ${job.state.name.lowercase()}, ${job.accelerator}",
+        onClickLabel = "Open job",
         onClick = onClick,
       )
       .drawBehind {
@@ -816,12 +828,13 @@ private fun FramelessActionText(
     fontWeight = FontWeight.Bold,
     letterSpacing = 1.0.sp,
     modifier = Modifier
-      .clickable(
+      .heightIn(min = 44.dp)
+      .wrapContentHeight(Alignment.CenterVertically)
+      .hudPressable(
         interactionSource = interaction,
-        indication = null,
         enabled = enabled,
+        contentDescription = text,
         onClick = onClick,
-      )
-      .padding(vertical = 2.dp, horizontal = 2.dp),
+      ),
   )
 }

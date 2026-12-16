@@ -31,10 +31,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +91,8 @@ import com.nexwork.edith.model.SettingsStage
 import com.nexwork.edith.theme.EDITHTheme
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.toGlobePalette
+import com.nexwork.edith.ui.motion.EdithMotion
+import com.nexwork.edith.ui.layout.LauncherResponsive
 import com.nexwork.edith.ui.hud.BindHudSettingsChoreography
 import com.nexwork.edith.ui.hud.CrimeSceneFocusOverlay
 import com.nexwork.edith.ui.hud.HudCardDeck
@@ -447,7 +453,7 @@ fun MainScreen(
   }
   val rootBackingAlpha by animateFloatAsState(
     targetValue = if (isEdithLiveWallpaperActive && unlockHandoffTransparent && !consoleOpen && !settingsOpen && !isLandscape) 0f else 1f,
-    animationSpec = tween(durationMillis = 180),
+    animationSpec = tween(durationMillis = EdithMotion.STATE_CHANGE_MS, easing = EdithMotion.SharpOut),
     label = "rootBackingAlpha",
   )
   BoxWithConstraints(
@@ -599,6 +605,18 @@ fun MainScreen(
       }
   ) {
     val accentColor = activeStyle.accent
+    val layoutDensity = LocalDensity.current
+    val gutter = LauncherResponsive.horizontalGutter(maxWidth)
+    val containerMaxWidth = LauncherResponsive.contentContainerMaxWidth(maxWidth)
+    val contentWidth = LauncherResponsive.contentWidth(maxWidth)
+    val deckTop = LauncherResponsive.deckTopPadding(maxHeight)
+    val searchTop = LauncherResponsive.searchBarTopPadding(maxHeight)
+    val safeTop = with(layoutDensity) {
+      WindowInsets.safeDrawing.getTop(layoutDensity).toDp()
+    }
+    val navBottom = with(layoutDensity) {
+      WindowInsets.navigationBars.getBottom(layoutDensity).toDp()
+    }
 
     Box(
       modifier = Modifier
@@ -771,7 +789,10 @@ fun MainScreen(
         .padding(top = clockTop),
     )
 
-    val otaTop = (clockTop - 52.dp).coerceAtLeast(24.dp)
+    val otaTop = maxOf(
+      (clockTop - 52.dp).coerceAtLeast(24.dp),
+      safeTop + 8.dp,
+    )
     HudOtaPill(
       otaState = state.otaState,
       onClick = viewModel::onOtaPillClick,
@@ -780,8 +801,10 @@ fun MainScreen(
       onMountedChange = { isOtaMounted = it },
       modifier = Modifier
         .zIndex(2f)
-        .align(Alignment.TopStart)
-        .padding(start = 18.dp, end = 18.dp, top = otaTop),
+        .align(Alignment.TopCenter)
+        .widthIn(max = containerMaxWidth)
+        .fillMaxWidth()
+        .padding(start = gutter, end = gutter, top = otaTop),
     )
 
     HudBatteryReadout(
@@ -791,8 +814,7 @@ fun MainScreen(
       modifier = Modifier
         .zIndex(2f)
         .align(Alignment.TopEnd)
-        .statusBarsPadding()
-        .padding(top = 14.dp, end = 18.dp),
+        .padding(top = safeTop + 14.dp, end = gutter),
     )
 
     Box(
@@ -904,9 +926,13 @@ fun MainScreen(
       useSystemIme = useSystemIme,
       hudKeyboardOpen = isHudKeyboardVisible,
       onHudKeyboardVisibilityChange = { isHudKeyboardVisible = it },
+      horizontalPadding = gutter,
+      topPadding = searchTop,
       modifier = Modifier
         .zIndex(4f)
-        .align(Alignment.TopStart),
+        .align(Alignment.TopCenter)
+        .widthIn(max = containerMaxWidth)
+        .fillMaxWidth(),
     )
 
     // Results as a cascading deck; the leader is sharp, the rest defocus. Browse mode opens on
@@ -914,12 +940,12 @@ fun MainScreen(
     // past the five dealt cards, and a pull past the head of a category climbs back out.
     // Once the IME retracts the leader card parks with its centre at half screen height.
     val density = LocalDensity.current
-    val cardHeight = (maxWidth - 36.dp) * 124f / 312f
+    val cardHeight = contentWidth * 124f / 312f
     val deckResting = maxHeight * 0.5f - cardHeight / 2f
     val keyboardUp = consoleOpen && ((useSystemIme && WindowInsets.isImeVisible) || (!useSystemIme && isHudKeyboardVisible))
     val deckShift = animateFloatAsState(
       targetValue = if (keyboardUp) 0f else 1f,
-      animationSpec = tween(260),
+      animationSpec = tween(EdithMotion.MENU_MS, easing = EdithMotion.SharpOut),
       label = "deckShift",
     )
 
@@ -953,10 +979,12 @@ fun MainScreen(
       predictionCoordinator = touchCoordinator,
       modifier = Modifier
         .zIndex(4f)
-        .align(Alignment.TopStart)
-        .padding(start = 18.dp, end = 18.dp, top = 236.dp, bottom = 28.dp)
+        .align(Alignment.TopCenter)
+        .widthIn(max = containerMaxWidth)
+        .fillMaxWidth()
+        .padding(start = gutter, end = gutter, top = deckTop, bottom = 28.dp + navBottom)
         .graphicsLayer {
-          translationY = with(density) { (deckResting - 236.dp).toPx() } * deckShift.value
+          translationY = with(density) { (deckResting - deckTop).toPx() } * deckShift.value
         },
     )
 
@@ -1001,7 +1029,8 @@ fun MainScreen(
       },
       modifier = Modifier
         .zIndex(4.4f)
-        .align(Alignment.BottomCenter),
+        .align(Alignment.BottomCenter)
+        .widthIn(max = LauncherResponsive.KeyboardMaxWidth),
     )
 
     PredictionDebugOverlay(

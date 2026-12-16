@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.nexwork.edith.theme.CrimsonBright
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextSilver
+import com.nexwork.edith.ui.motion.EdithMotion
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
 
 /**
  * Stark-HUD top-right circular battery glyph (orbital charge ring + center square core pip,
@@ -34,16 +36,17 @@ fun HudBatteryReadout(
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
+  val reduceMotion = LocalHudReduceMotion.current
   val pct = batteryPct.coerceIn(0, 100)
   val isLow = pct <= 15 && !isCharging
 
   AnimatedVisibility(
     visible = visible,
-    enter = fadeIn(tween(220)),
-    exit = fadeOut(tween(180)),
+    enter = fadeIn(tween(EdithMotion.SMALL_REVEAL_MS)),
+    exit = fadeOut(tween(EdithMotion.STATE_CHANGE_MS)),
     modifier = modifier,
   ) {
-    val chargeAlphaState = if (isCharging) {
+    val chargeAlphaState = if (isCharging && !reduceMotion) {
       val pulseTransition = rememberInfiniteTransition(label = "hudBatteryCirclePulse")
       pulseTransition.animateFloat(
         initialValue = 0.32f,

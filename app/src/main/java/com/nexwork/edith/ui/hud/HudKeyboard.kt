@@ -4,10 +4,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -45,6 +45,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -53,6 +61,9 @@ import com.nexwork.edith.theme.Crimson
 import com.nexwork.edith.theme.LocalLauncherStyle
 import com.nexwork.edith.theme.TextPureWhite
 import com.nexwork.edith.theme.TextSilver
+import com.nexwork.edith.ui.motion.EdithMotion
+import com.nexwork.edith.ui.motion.LocalHudReduceMotion
+import com.nexwork.edith.ui.motion.hudPressable
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -269,7 +280,7 @@ fun HudKeyboard(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .height(30.dp)
+          .height(44.dp)
           .graphicsLayer {
             val sp = stripProgress()
             alpha = sp
@@ -625,22 +636,33 @@ private fun StripChip(
   val padH = with(LocalDensity.current) { 16.dp }
   Box(
     modifier = Modifier
-      .height(24.dp)
+      .height(44.dp)
       .width(with(LocalDensity.current) { settledWidth.toDp() } + padH)
-      .background(style.voidBottom.copy(alpha = 0.85f))
-      .border(0.7.dp, accent.copy(alpha = 0.42f))
-      .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-      .drawBehind {
-        drawCenteredDecrypt(
-          text = label,
-          progress = decryptProgress(),
-          seed = label.hashCode(),
-          paint = paint,
-          settledColor = accent,
-          scramblingColor = accent.copy(alpha = 0.72f),
-        )
-      },
-  )
+      .hudPressable(
+        interactionSource = interaction,
+        contentDescription = label,
+        onClick = onClick,
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(24.dp)
+        .background(style.voidBottom.copy(alpha = 0.85f))
+        .border(0.7.dp, accent.copy(alpha = 0.42f))
+        .drawBehind {
+          drawCenteredDecrypt(
+            text = label,
+            progress = decryptProgress(),
+            seed = label.hashCode(),
+            paint = paint,
+            settledColor = accent,
+            scramblingColor = accent.copy(alpha = 0.72f),
+          )
+        },
+    )
+  }
 }
 
 @Composable
@@ -656,6 +678,15 @@ private fun HudKeycap(
   val style = LocalLauncherStyle.current
   val latestPress by rememberUpdatedState(onPress)
   var pressed by remember { mutableStateOf(false) }
+  val reduceMotion = LocalHudReduceMotion.current
+  val pressScale by animateFloatAsState(
+    targetValue = if (pressed && !reduceMotion) EdithMotion.KEY_PRESS_SCALE else 1f,
+    animationSpec = tween(
+      durationMillis = if (pressed) EdithMotion.PRESS_DURATION_MS else EdithMotion.PRESS_RELEASE_MS,
+      easing = EdithMotion.SharpOut,
+    ),
+    label = "hudKeyPressScale",
+  )
   val paint = rememberKeyPaint(
     sizeSp = if (isSubtle) 10f else 15.5f,
     typeface = style.telemetryTypeface,
@@ -669,6 +700,18 @@ private fun HudKeycap(
   Box(
     modifier = modifier
       .height(44.dp)
+      .graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+      }
+      .semantics {
+        contentDescription = label
+        role = Role.Button
+        semanticsOnClick(label = "Type $label") {
+          latestPress()
+          true
+        }
+      }
       .background(
         if (pressed) accent.copy(alpha = 0.22f) else style.voidBottom.copy(alpha = 0.90f),
       )
@@ -737,6 +780,15 @@ private fun HudFunctionKey(
   val style = LocalLauncherStyle.current
   val latestClick by rememberUpdatedState(onClick)
   var pressed by remember { mutableStateOf(false) }
+  val reduceMotion = LocalHudReduceMotion.current
+  val pressScale by animateFloatAsState(
+    targetValue = if (pressed && !reduceMotion) EdithMotion.KEY_PRESS_SCALE else 1f,
+    animationSpec = tween(
+      durationMillis = if (pressed) EdithMotion.PRESS_DURATION_MS else EdithMotion.PRESS_RELEASE_MS,
+      easing = EdithMotion.SharpOut,
+    ),
+    label = "hudFunctionKeyPressScale",
+  )
   val paint = rememberKeyPaint(10.5f, style.telemetryTypeface, style.fontScale, bold = true, letterSpacingEm = 0.09f)
   val settledColor = if (highlighted) accent else TextPureWhite
   val scramblingColor = accent.copy(alpha = 0.72f)
@@ -744,6 +796,19 @@ private fun HudFunctionKey(
   Box(
     modifier = modifier
       .height(44.dp)
+      .graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+      }
+      .semantics {
+        contentDescription = label
+        role = Role.Button
+        if (highlighted) stateDescription = "Active"
+        semanticsOnClick(label = "Select $label") {
+          latestClick()
+          true
+        }
+      }
       .drawBehind {
         val flare = lockFlare()
         val bgAlpha = when {
@@ -801,11 +866,38 @@ private fun BackspaceKey(
   val latestDelete by rememberUpdatedState(onTapDelete)
   val latestClear by rememberUpdatedState(onSwipeClear)
   var pressed by remember { mutableStateOf(false) }
+  val reduceMotion = LocalHudReduceMotion.current
+  val pressScale by animateFloatAsState(
+    targetValue = if (pressed && !reduceMotion) EdithMotion.KEY_PRESS_SCALE else 1f,
+    animationSpec = tween(
+      durationMillis = if (pressed) EdithMotion.PRESS_DURATION_MS else EdithMotion.PRESS_RELEASE_MS,
+      easing = EdithMotion.SharpOut,
+    ),
+    label = "hudBackspacePressScale",
+  )
   val paint = rememberKeyPaint(10.5f, style.telemetryTypeface, style.fontScale, bold = true, letterSpacingEm = 0.09f)
 
   Box(
     modifier = modifier
       .height(44.dp)
+      .graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+      }
+      .semantics {
+        contentDescription = "Backspace"
+        role = Role.Button
+        customActions = listOf(
+          CustomAccessibilityAction("Clear search") {
+            latestClear()
+            true
+          },
+        )
+        semanticsOnClick(label = "Delete character") {
+          latestDelete()
+          true
+        }
+      }
       .background(
         if (pressed) Crimson.copy(alpha = 0.24f) else style.voidBottom.copy(alpha = 0.88f),
       )
