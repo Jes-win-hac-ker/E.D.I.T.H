@@ -123,11 +123,12 @@ class OtaUpdater(private val context: Context) {
       cachedSha = cachedSha,
       cachedFileExists = target.exists() && target.length() > 0L,
     )
-    return if (!needDownload && release.versionCode > installedVersionCode() && target.exists()) {
-      target
-    } else {
-      null
+    if (!needDownload && release.versionCode > installedVersionCode() && target.exists()) {
+      if (isSignedByInstalledKey(target)) return target
+      target.delete()
+      prefs.edit().remove(KEY_CACHED_VERSION_CODE).remove(KEY_CACHED_SHA256).apply()
     }
+    return null
   }
 
   suspend fun checkForUpdate(): Result<OtaRelease?> = withContext(Dispatchers.IO) {
@@ -197,6 +198,10 @@ class OtaUpdater(private val context: Context) {
           temp.delete()
           error("SHA-256 mismatch")
         }
+        if (!isSignedByInstalledKey(temp)) {
+          temp.delete()
+          error("APK signer mismatch")
+        }
 
         if (target.exists()) target.delete()
         if (!temp.renameTo(target)) {
@@ -227,6 +232,9 @@ class OtaUpdater(private val context: Context) {
    */
   suspend fun installApk(apkFile: File): Result<Boolean> = withContext(Dispatchers.IO) {
     runCatching {
+      if (!isSignedByInstalledKey(apkFile)) {
+        error("APK signer mismatch")
+      }
       if (tryShizukuSilentInstall(apkFile)) {
         return@runCatching true
       }
@@ -473,6 +481,46 @@ class OtaUpdater(private val context: Context) {
     appCtx.startActivity(installIntent)
   }
 
+  private fun packageSigningDigests(info: android.content.pm.PackageInfo?): Set<String> {
+    val signers = info?.signingInfo?.apkContentsSigners ?: return emptySet()
+    return signers.map { signer ->
+      MessageDigest.getInstance("SHA-256")
+        .digest(signer.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    }.toSet()
+  }
+
+  private fun installedSigningDigests(): Set<String> = runCatching {
+    val pm = context.packageManager
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      pm.getPackageInfo(
+        context.packageName,
+        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+      )
+    } else {
+      @Suppress("DEPRECATION")
+      pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+    }
+    packageSigningDigests(info)
+  }.getOrDefault(emptySet())
+
+  private fun archiveSigningDigests(apkFile: File): Set<String> = runCatching {
+    val pm = context.packageManager
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      pm.getPackageArchiveInfo(
+        apkFile.absolutePath,
+        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+      )
+    } else {
+      @Suppress("DEPRECATION")
+      pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+    }
+    packageSigningDigests(info)
+  }.getOrDefault(emptySet())
+
+  private fun isSignedByInstalledKey(apkFile: File): Boolean =
+    signingDigestsMatch(installedSigningDigests(), archiveSigningDigests(apkFile))
+
   private fun cachedApkFile(): File = File(File(context.cacheDir, "ota"), "edith-update.apk")
 
   private fun fetchText(url: String): String {
@@ -518,6 +566,12 @@ class OtaUpdater(private val context: Context) {
     private val JSON_TAG_NAME = Regex(""""tag_name"\s*:\s*"([^"]+)"""")
     private val JSON_BODY = Regex(""""body"\s*:\s*"((?:[^"\\]|\\.)*)"""")
     private val JSON_ASSET_APK = Regex(""""browser_download_url"\s*:\s*"(https?://[^"]+?\.apk)"""", RegexOption.IGNORE_CASE)
+
+    /** Update APKs must be signed by the exact same certificate set as the installed app. */
+    internal fun signingDigestsMatch(
+      installedDigests: Set<String>,
+      candidateDigests: Set<String>,
+    ): Boolean = installedDigests.isNotEmpty() && installedDigests == candidateDigests
 
     /** Returns true only when [release] is newer than [installedCode] and not already cached. */
     fun shouldDownload(

@@ -86,4 +86,13 @@ class OtaUpdaterTest {
     assertTrue(OtaUpdater.shouldDownload(2L, release, cachedCode = 3L, cachedSha = "deadbeef", cachedFileExists = false))
     assertTrue(OtaUpdater.shouldDownload(2L, release, cachedCode = 3L, cachedSha = "0000", cachedFileExists = true))
   }
+
+  @Test
+  fun signingDigestsMatch_requiresExactNonEmptyCertificateSet() {
+    assertTrue(OtaUpdater.signingDigestsMatch(setOf("aa", "bb"), setOf("aa", "bb")))
+    assertFalse(OtaUpdater.signingDigestsMatch(emptySet(), setOf("aa")))
+    assertFalse(OtaUpdater.signingDigestsMatch(setOf("aa"), emptySet()))
+    assertFalse(OtaUpdater.signingDigestsMatch(setOf("aa"), setOf("bb")))
+    assertFalse(OtaUpdater.signingDigestsMatch(setOf("aa"), setOf("aa", "bb")))
+  }
 }

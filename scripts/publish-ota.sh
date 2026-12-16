@@ -11,9 +11,17 @@ version_code="$1"
 version_name="$2"
 repo="${3:-Jes-win-hac-ker/E.D.I.T.H}"
 tag="v${version_name}+${version_code}"
-apk_path="app/build/outputs/apk/debug/app-debug.apk"
 
-./gradlew assembleDebug \
+if [[ -n "${EDITH_RELEASE_STORE_FILE:-}" ]]; then
+  build_task="assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease"
+  apk_path="app/build/outputs/apk/release/app-release.apk"
+else
+  build_task="assembleDebug"
+  apk_path="app/build/outputs/apk/debug/app-debug.apk"
+fi
+
+# shellcheck disable=SC2086
+./gradlew $build_task \
   -PversionCode="$version_code" \
   -PversionName="$version_name"
 

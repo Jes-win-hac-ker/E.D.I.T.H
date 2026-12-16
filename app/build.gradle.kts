@@ -4,6 +4,15 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseStoreFile = providers.gradleProperty("edith.releaseStoreFile").orNull
+    ?: System.getenv("EDITH_RELEASE_STORE_FILE")
+val releaseStorePassword = providers.gradleProperty("edith.releaseStorePassword").orNull
+    ?: System.getenv("EDITH_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = providers.gradleProperty("edith.releaseKeyAlias").orNull
+    ?: System.getenv("EDITH_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = providers.gradleProperty("edith.releaseKeyPassword").orNull
+    ?: System.getenv("EDITH_RELEASE_KEY_PASSWORD")
+
 android {
     namespace = "com.nexwork.edith"
     compileSdk = 36
@@ -13,10 +22,23 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
         versionName = providers.gradleProperty("versionName").orNull ?: "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (!releaseStoreFile.isNullOrBlank()) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
