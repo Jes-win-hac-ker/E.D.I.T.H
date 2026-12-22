@@ -3,7 +3,6 @@ package com.nexwork.edith.wallpaper
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Handler
@@ -13,7 +12,6 @@ import android.view.Choreographer
 import android.view.SurfaceHolder
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -48,20 +46,10 @@ class EdithEarthWallpaperService : WallpaperService() {
     private val landZ: FloatArray
     private val landCount: Int
 
-    // Major global hub beacons + 3D SLERP great-circle arcs
+    // Major global hub beacons
     private val hubX: FloatArray
     private val hubY: FloatArray
     private val hubZ: FloatArray
-    private val arcPairs = arrayOf(
-      intArrayOf(0, 1), // NYC -> London
-      intArrayOf(1, 2), // London -> Mumbai
-      intArrayOf(2, 3), // Mumbai -> Tokyo
-      intArrayOf(3, 4), // Tokyo -> SF
-      intArrayOf(4, 0), // SF -> NYC
-      intArrayOf(1, 5), // London -> Cape Town
-      intArrayOf(2, 6), // Mumbai -> Sydney
-      intArrayOf(0, 7), // NYC -> Sao Paulo
-    )
 
     private val bgPaint = Paint().apply {
       color = Color.parseColor("#05070A")
@@ -79,10 +67,6 @@ class EdithEarthWallpaperService : WallpaperService() {
     private val landPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.FILL
     }
-    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeWidth = 1.9f
-    }
     private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.FILL
     }
@@ -90,7 +74,6 @@ class EdithEarthWallpaperService : WallpaperService() {
       style = Paint.Style.STROKE
       strokeWidth = 2.0f
     }
-    private val reusablePath = Path()
 
     init {
       val candidates = 1800
@@ -371,65 +354,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         canvas.drawCircle(sx, sy, dotR, landPaint)
       }
 
-      // 4. 3D SLERP great-circle arcs + travelling telemetry pulses
-      val arcSegs = 20
-      for (idx in arcPairs.indices) {
-        val a = arcPairs[idx][0]
-        val b = arcPairs[idx][1]
-        val ax = hubX[a]; val ay = hubY[a]; val az = hubZ[a]
-        val bx = hubX[b]; val by = hubY[b]; val bz = hubZ[b]
-        val dot = (ax * bx + ay * by + az * bz).coerceIn(-0.999f, 0.999f)
-        val omega = acos(dot)
-        val sinOmega = sin(omega).coerceAtLeast(0.001f)
-
-        reusablePath.reset()
-        var started = false
-        var pulseX = 0f
-        var pulseY = 0f
-        var pulseSphereY = 0f
-        var pulseVisible = false
-        val pulseT = (wavePhase + idx * 0.13f) % 1f
-        val pulseSeg = (pulseT * arcSegs).toInt().coerceIn(0, arcSegs)
-
-        for (s in 0..arcSegs) {
-          val t = s.toFloat() / arcSegs
-          val w0 = sin((1f - t) * omega) / sinOmega
-          val w1 = sin(t * omega) / sinOmega
-          val alt = 1f + sin(t * PI.toFloat()) * 0.14f
-          val p = project((ax * w0 + bx * w1) * alt, (ay * w0 + by * w1) * alt, (az * w0 + bz * w1) * alt)
-          if (p[2] > 0.04f && p[1] <= h + 40f) {
-            if (!started) {
-              reusablePath.moveTo(p[0], p[1])
-              started = true
-            } else {
-              reusablePath.lineTo(p[0], p[1])
-            }
-            if (s == pulseSeg) {
-              pulseX = p[0]
-              pulseY = p[1]
-              pulseSphereY = p[3]
-              pulseVisible = true
-            }
-          } else {
-            started = false
-          }
-        }
-        arcPaint.color = Color.argb(95, 148, 163, 184)
-        canvas.drawPath(reusablePath, arcPaint)
-        if (pulseVisible) {
-          if (abs(pulseSphereY - waveY) < 0.18f) {
-            pulsePaint.color = Color.argb(120, 224, 20, 50)
-            canvas.drawCircle(pulseX, pulseY, 5.8f, pulsePaint)
-            pulsePaint.color = Color.argb(250, 255, 77, 94)
-            canvas.drawCircle(pulseX, pulseY, 3.2f, pulsePaint)
-          } else {
-            pulsePaint.color = Color.argb(235, 248, 250, 252)
-            canvas.drawCircle(pulseX, pulseY, 3.2f, pulsePaint)
-          }
-        }
-      }
-
-      // 5. Hub beacon nodes (monochrome resting; Stark Crimson flash when wave crosses)
+      // 4. Hub beacon nodes (monochrome resting; Stark Crimson flash when wave crosses)
       for (i in hubX.indices) {
         val p = project(hubX[i], hubY[i], hubZ[i])
         if (p[2] > 0.08f && p[1] <= h + 20f && p[1] >= apexY - 20f) {
@@ -447,7 +372,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         }
       }
 
-      // 6. Planetary rim (monochrome silver)
+      // 5. Planetary rim (monochrome silver)
       rimPaint.color = Color.argb(135, 203, 213, 225)
       canvas.drawCircle(cx, cy, radius, rimPaint)
     }
