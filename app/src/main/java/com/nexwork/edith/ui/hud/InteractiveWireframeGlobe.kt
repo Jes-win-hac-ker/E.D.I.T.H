@@ -23,11 +23,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -161,7 +163,8 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
   private var lastFrameNanos = 0L
   private var rotationRad = 0.65f
   private var userPitchOffset = 0f
-  private var angularVelocity = 0f
+  private var rotVelY = 0f
+  private var rotVelX = 0f
   private var wavePhase = 0f
   private var wakeBoostTimer = 0f
   private var startupSweepActive = false
@@ -194,14 +197,20 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
   private var lastGlowCy = -1f
   private var lastGlowR = -1f
 
-  // Fixed-size ring buffer of 3D tap shockwaves
-  private val maxPings = 3
+  // Fixed-size pool of 3D kinetic geodesic levitation touch waves (matching POOL_SIZE = 4)
+  private val maxPings = 4
   private val pingActive = BooleanArray(maxPings)
   private val pingX = FloatArray(maxPings)
   private val pingY = FloatArray(maxPings)
   private val pingZ = FloatArray(maxPings)
   private val pingProgress = FloatArray(maxPings)
+  private val pingTheta = FloatArray(maxPings)
+  private val pingWidth = FloatArray(maxPings)
+  private val pingEnv = FloatArray(maxPings)
+  private val pingMinDot = FloatArray(maxPings)
+  private val pingMaxDot = FloatArray(maxPings)
   private var nextPingSlot = 0
+  private var lastPingMs = 0L
 
   // 3D unit-sphere landmass dots sampled from real continental lat/lon polygons
   private val landX: FloatArray
@@ -352,8 +361,15 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
   }
 
   fun rotateBy(dx: Float, dy: Float) {
-    angularVelocity = (angularVelocity * 0.55f + dx * 0.045f).coerceIn(-3.2f, 3.2f)
-    userPitchOffset = (userPitchOffset + dy * 0.0045f).coerceIn(-0.42f, 0.42f)
+    // Immediate 1:1 rotation matching window.rotateGlobe in globe/index.html
+    val twoPi = 2f * PI.toFloat()
+    rotationRad = (rotationRad + dx * 0.005f) % twoPi
+    if (rotationRad < 0f) rotationRad += twoPi
+    userPitchOffset = (userPitchOffset + dy * 0.003f).coerceIn(-0.6f, 0.6f)
+    // Smooth post-release momentum
+    rotVelY = (dx * 0.18f).coerceIn(-4.5f, 4.5f)
+    rotVelX = (dy * 0.09f).coerceIn(-2.2f, 2.2f)
+    invalidate()
   }
 
   fun applyZoom(factor: Float) {
@@ -410,10 +426,18 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     }
   }
 
-  fun spawnPing(screenX: Float, screenY: Float) {
+  fun spawnPing(x: Float, y: Float) {
     val w = width.toFloat()
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
+    val nowMs = System.currentTimeMillis()
+    if (nowMs - lastPingMs < 180L) return
+    lastPingMs = nowMs
+
+    // MainScreen passes normalized [0..1] coordinates; support both normalized and raw pixels
+    val screenX = if (x in 0f..1f && y in 0f..1f) x * w else x
+    val screenY = if (x in 0f..1f && y in 0f..1f) y * h else y
+
     computeGeometry(w, h, projOut)
     val cx = projOut[0]
     val cy = projOut[1]
@@ -421,8 +445,8 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     var nx = (screenX - cx) / radius
     var ny = (cy - screenY) / radius
     val r2 = nx * nx + ny * ny
-    if (r2 > 1.30f) return
     if (r2 > 0.99f) {
+      // Clamp onto nearest rim point (matching index.html fallback ray projection)
       val invLen = 0.995f / sqrt(r2)
       nx *= invLen
       ny *= invLen
@@ -452,7 +476,13 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     pingY[slot] = ly
     pingZ[slot] = lz
     pingProgress[slot] = 0f
+    pingTheta[slot] = 0f
+    pingWidth[slot] = 0.18f
+    pingEnv[slot] = 0f
+    pingMinDot[slot] = 1f
+    pingMaxDot[slot] = 1f
     pingActive[slot] = true
+    invalidate()
   }
 
   override fun doFrame(frameTimeNanos: Long) {
@@ -494,21 +524,34 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     val waveSpeed = 0.28f + wakeBoostTimer * 0.18f
     wavePhase = (wavePhase + dt * waveSpeed) % 1f
 
-    // Spin inertia + smooth pitch decay
-    angularVelocity *= exp(-dt * 2.8f)
-    if (abs(angularVelocity) < 0.002f) angularVelocity = 0f
+    // Smooth post-release momentum decay
+    val decay = exp(-dt * 3.7f)
+    rotVelY *= decay
+    rotVelX *= decay
+    if (abs(rotVelY) < 0.002f) rotVelY = 0f
+    if (abs(rotVelX) < 0.002f) rotVelX = 0f
     val twoPi = 2f * PI.toFloat()
-    rotationRad = (rotationRad + dt * (0.14f + angularVelocity)) % twoPi
+    rotationRad = (rotationRad + dt * (0.14f + rotVelY)) % twoPi
     if (rotationRad < 0f) rotationRad += twoPi
+    userPitchOffset = (userPitchOffset + dt * rotVelX).coerceIn(-0.6f, 0.6f)
 
-    // Advance active tap-to-ping shockwaves
+    // Advance active 2.8s 3D kinetic geodesic levitation pulses
+    val pi = PI.toFloat()
     for (i in 0 until maxPings) {
       if (pingActive[i]) {
-        val next = pingProgress[i] + dt * 1.15f
+        val next = pingProgress[i] + dt / 2.8f
         if (next >= 1f) {
           pingActive[i] = false
         } else {
           pingProgress[i] = next
+          val fluidProgress = 0.25f * next + 0.75f * next * next
+          val theta = fluidProgress * pi
+          val width = 0.18f + sin(next * pi) * 0.06f
+          pingTheta[i] = theta
+          pingWidth[i] = width
+          pingEnv[i] = sin(next * pi).coerceAtLeast(0f).pow(0.65f)
+          pingMinDot[i] = cos((theta + width).coerceAtMost(pi))
+          pingMaxDot[i] = cos((theta - width).coerceAtLeast(0f))
         }
       }
     }
@@ -566,15 +609,21 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     projOut[3] = py
   }
 
-  private fun pingBoostAt(x: Float, y: Float, z: Float): Float {
+  private fun pingTintAt(x: Float, y: Float, z: Float): Float {
     var best = 0f
     for (p in 0 until maxPings) {
       if (!pingActive[p]) continue
       val dot = x * pingX[p] + y * pingY[p] + z * pingZ[p]
-      val ringPos = pingProgress[p] * 1.35f
-      val ringDist = abs((1f - dot) - ringPos)
-      val boost = (1f - (ringDist / 0.16f).coerceIn(0f, 1f)) * (1f - pingProgress[p])
-      if (boost > best) best = boost
+      if (dot < pingMinDot[p] || dot > pingMaxDot[p]) continue
+      val angle = acos(dot.coerceIn(-1f, 1f))
+      val d = abs(angle - pingTheta[p])
+      val w = pingWidth[p]
+      if (d < w) {
+        val nd = d / w
+        val shape = 1f - nd * nd
+        val tint = shape.pow(0.65f) * pingEnv[p] * 0.95f
+        if (tint > best) best = tint
+      }
     }
     return best
   }
@@ -675,16 +724,53 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
       val lx = landX[i]
       val ly = landY[i]
       val lz = landZ[i]
-      project(lx, ly, lz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
+
+      var liftOffset = 0f
+      var sizeSwell = 0f
+      var bestPingTint = 0f
+      if (anyPingActive) {
+        for (p in 0 until maxPings) {
+          if (!pingActive[p]) continue
+          val dot = lx * pingX[p] + ly * pingY[p] + lz * pingZ[p]
+          if (dot < pingMinDot[p] || dot > pingMaxDot[p]) continue
+          val angle = acos(dot.coerceIn(-1f, 1f))
+          val d = abs(angle - pingTheta[p])
+          val pw = pingWidth[p]
+          if (d < pw) {
+            val nd = d / pw
+            val shape = 1f - nd * nd
+            val env = pingEnv[p]
+            liftOffset += 0.065f * shape * env
+            sizeSwell += shape * 0.85f * env
+            val tint = shape.pow(0.65f) * env * 0.95f
+            if (tint > bestPingTint) bestPingTint = tint
+          }
+        }
+      }
+
+      val scaleL = 1f + liftOffset
+      project(
+        lx * scaleL,
+        ly * scaleL,
+        lz * scaleL,
+        cosRot,
+        sinRot,
+        cosZ,
+        sinZ,
+        cosX,
+        sinX,
+        cx,
+        cy,
+        radius,
+      )
       val pz = projOut[2]
       if (pz <= 0.05f) continue
       val sx = projOut[0]
       val sy = projOut[1]
-      if (sy > h + 16f || sy < apexY - 24f) continue
+      if (sy > h + 28f || sy < apexY - 40f) continue
 
       val waveBoost = (1f - (abs(projOut[3] - waveY) / 0.18f).coerceIn(0f, 1f))
-      val bestPingBoost = if (anyPingActive) pingBoostAt(lx, ly, lz) else 0f
-      val crimsonBoost = max(waveBoost, bestPingBoost)
+      val crimsonBoost = max(waveBoost, bestPingTint)
       val alpha = (((78f + pz * 135f + crimsonBoost * 85f).coerceIn(40f, 255f)) * alphaScale).toInt()
       landPaint.color = if (crimsonBoost <= 0.02f) {
         Color.argb(alpha, 203, 213, 225)
@@ -699,7 +785,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
         val b = (b0 + (waveCrestB - b0) * crestT).toInt().coerceIn(0, 255)
         Color.argb(alpha, r, g, b)
       }
-      val dotR = 1.35f + pz * 1.15f + crimsonBoost * 1.15f
+      val dotR = 1.35f + pz * 1.15f + waveBoost * 1.15f + sizeSwell
       canvas.drawCircle(sx, sy, dotR, landPaint)
     }
 
@@ -710,7 +796,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
       val hz = hubZ[i]
       project(hx, hy, hz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
       if (projOut[2] > 0.08f && projOut[1] <= h + 20f && projOut[1] >= apexY - 20f) {
-        val hubPing = if (anyPingActive) pingBoostAt(hx, hy, hz) else 0f
+        val hubPing = if (anyPingActive) pingTintAt(hx, hy, hz) else 0f
         if (abs(projOut[3] - waveY) < 0.18f || hubPing > 0.12f) {
           pulsePaint.color = Color.argb((125 * alphaScale).toInt(), waveColorR.toInt(), waveColorG.toInt(), waveColorB.toInt())
           canvas.drawCircle(projOut[0], projOut[1], 7.5f, pulsePaint)
