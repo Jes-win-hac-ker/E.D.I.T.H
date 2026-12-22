@@ -163,20 +163,9 @@ fun MainScreen(
       com.nexwork.edith.wallpaper.EdithEarthWallpaperService::class.java.name
   }.getOrDefault(false)
   var isEdithLiveWallpaperActive by remember { mutableStateOf(checkEdithLiveWallpaper()) }
-  var unlockHandoffTransparent by remember { mutableStateOf(false) }
-  LaunchedEffect(isResumed, isEdithLiveWallpaperActive) {
+  LaunchedEffect(isResumed) {
     if (isResumed) {
       isEdithLiveWallpaperActive = checkEdithLiveWallpaper()
-      if (isEdithLiveWallpaperActive) {
-        // Stay transparent during the lockscreen->home unlock handoff so zero black flash appears,
-        // then smoothly raise the opaque backing behind the launcher's own Three.js globe so
-        // Search/Settings/Landscape never reveal a duplicate wallpaper Earth underneath.
-        unlockHandoffTransparent = true
-        delay(260L)
-        unlockHandoffTransparent = false
-      } else {
-        unlockHandoffTransparent = false
-      }
     }
   }
   val homeResetSignal = LocalHomeResetSignal.current
@@ -452,15 +441,10 @@ fun MainScreen(
       graticuleHex = gp.graticuleHex,
     )
   }
-  val rootBackingAlpha by animateFloatAsState(
-    targetValue = if (isEdithLiveWallpaperActive && unlockHandoffTransparent && !consoleOpen && !settingsOpen && !isLandscape) 0f else 1f,
-    animationSpec = tween(durationMillis = EdithMotion.STATE_CHANGE_MS, easing = EdithMotion.SharpOut),
-    label = "rootBackingAlpha",
-  )
   BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
-      .background(Color.Black.copy(alpha = rootBackingAlpha))
+      .background(Color(0xFF05070A))
       .pointerInput(Unit) {
         awaitPointerEventScope {
           while (true) {

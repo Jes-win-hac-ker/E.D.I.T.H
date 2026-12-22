@@ -145,14 +145,14 @@
                 if (obj.isLine || obj.isLineSegments) {
                     if (obj.material) {
                         if (obj.name === 'graticule-equator') {
-                            obj.material.color.setHex(0xE01432);
+                            obj.material.color.setHex(0x64748B);
                             obj.material.blending = THREE.NormalBlending;
-                            obj.material.opacity = 0.45;
+                            obj.material.opacity = 0.24;
                             obj.material.transparent = true;
                         } else if (obj.name === 'solar-terminator-line') {
-                            obj.material.color.setHex(0xE01432);
+                            obj.material.color.setHex(0x64748B);
                             obj.material.blending = THREE.NormalBlending;
-                            obj.material.opacity = 0.52;
+                            obj.material.opacity = 0.22;
                             obj.material.transparent = true;
                         } else if (!isInside(obj, userLocation.group)) {
                             obj.material.color.setHex(0x64748B);
@@ -604,7 +604,7 @@
                 const gratHex = (typeof graticuleHex === 'number') ? graticuleHex : 0x64748B;
                 globeGroup.traverse((obj) => {
                     if ((obj.isLine || obj.isLineSegments) && obj.material && obj.material.color) {
-                        if (obj.name === 'graticule-equator' || obj.name === 'solar-terminator-line' || obj.name === 'startup-equator-tracer') {
+                        if (obj.name === 'startup-equator-tracer') {
                             obj.material.color.setHex(targetHex);
                         } else if (!isInside(obj, userLocation.group)) {
                             obj.material.color.setHex(gratHex);
