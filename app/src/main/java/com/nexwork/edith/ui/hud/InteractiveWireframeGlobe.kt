@@ -165,8 +165,6 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
   private var userPitchOffset = 0f
   private var rotVelY = 0f
   private var rotVelX = 0f
-  private var wavePhase = 0f
-  private var wakeBoostTimer = 0f
   private var startupSweepActive = false
   private var startupSweepElapsedMs = 0f
 
@@ -381,8 +379,6 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
   }
 
   fun playStartupSweep() {
-    wavePhase = 0f
-    wakeBoostTimer = 1.0f
     startupSweepActive = true
     startupSweepElapsedMs = 0f
     startLoop()
@@ -390,7 +386,6 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
 
   fun finishStartupSweep() {
     startupSweepActive = false
-    wakeBoostTimer = 0f
   }
 
   private fun computeGeometry(w: Float, h: Float, out: FloatArray) {
@@ -510,7 +505,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
     userZoom += (targetZoom - userZoom) * (dt * 10f).coerceIn(0f, 1f)
     currentAlpha += (targetAlpha - currentAlpha) * (dt * 9f).coerceIn(0f, 1f)
 
-    // Wake-up / startup crimson ignition sweep (420ms gate)
+    // Wake-up / startup completion gate (420ms)
     if (startupSweepActive) {
       startupSweepElapsedMs += dt * 1000f
       if (startupSweepElapsedMs >= 420f) {
@@ -518,11 +513,6 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
         controller?.markStartupComplete()
       }
     }
-    if (wakeBoostTimer > 0f) {
-      wakeBoostTimer = (wakeBoostTimer - dt * 0.85f).coerceAtLeast(0f)
-    }
-    val waveSpeed = 0.28f + wakeBoostTimer * 0.18f
-    wavePhase = (wavePhase + dt * waveSpeed) % 1f
 
     // Smooth post-release momentum decay
     val decay = exp(-dt * 3.7f)
@@ -711,8 +701,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
       }
     }
 
-    // Continental landmass point cloud (monochrome silver; crimson on wave or tap shockwave)
-    val waveY = 1.05f - wavePhase * 1.55f
+    // Continental landmass point cloud (monochrome silver; crimson exclusively on reactive tap waves)
     var anyPingActive = false
     for (p in 0 until maxPings) {
       if (pingActive[p]) {
@@ -769,8 +758,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
       val sy = projOut[1]
       if (sy > h + 28f || sy < apexY - 40f) continue
 
-      val waveBoost = (1f - (abs(projOut[3] - waveY) / 0.18f).coerceIn(0f, 1f))
-      val crimsonBoost = max(waveBoost, bestPingTint)
+      val crimsonBoost = bestPingTint
       val alpha = (((78f + pz * 135f + crimsonBoost * 85f).coerceIn(40f, 255f)) * alphaScale).toInt()
       landPaint.color = if (crimsonBoost <= 0.02f) {
         Color.argb(alpha, 203, 213, 225)
@@ -785,7 +773,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
         val b = (b0 + (waveCrestB - b0) * crestT).toInt().coerceIn(0, 255)
         Color.argb(alpha, r, g, b)
       }
-      val dotR = 1.35f + pz * 1.15f + waveBoost * 1.15f + sizeSwell
+      val dotR = 1.35f + pz * 1.15f + sizeSwell
       canvas.drawCircle(sx, sy, dotR, landPaint)
     }
 
@@ -797,7 +785,7 @@ internal class NativeHomeEarthView(context: Context) : View(context), Choreograp
       project(hx, hy, hz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
       if (projOut[2] > 0.08f && projOut[1] <= h + 20f && projOut[1] >= apexY - 20f) {
         val hubPing = if (anyPingActive) pingTintAt(hx, hy, hz) else 0f
-        if (abs(projOut[3] - waveY) < 0.18f || hubPing > 0.12f) {
+        if (hubPing > 0.12f) {
           pulsePaint.color = Color.argb((125 * alphaScale).toInt(), waveColorR.toInt(), waveColorG.toInt(), waveColorB.toInt())
           canvas.drawCircle(projOut[0], projOut[1], 7.5f, pulsePaint)
           pulsePaint.color = Color.argb((250 * alphaScale).toInt(), waveCrestR.toInt(), waveCrestG.toInt(), waveCrestB.toInt())

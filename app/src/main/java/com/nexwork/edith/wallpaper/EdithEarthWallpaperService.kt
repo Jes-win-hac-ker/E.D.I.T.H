@@ -54,8 +54,6 @@ class EdithEarthWallpaperService : WallpaperService() {
     private var surfaceHeight = 0
     private var lastFrameNanos = 0L
     private var rotationRad = 0.65f
-    private var wavePhase = 0f
-    private var wakeBoostTimer = 0f
 
     // Partial-awake / doze gating: 0 FPS + 0 sensors until fully awake (interactive + STATE_ON)
     private val powerManager: PowerManager? by lazy {
@@ -321,10 +319,6 @@ class EdithEarthWallpaperService : WallpaperService() {
         drawnAmbientStatic = false
         if (!fullyAwakeActive) {
           fullyAwakeActive = true
-          if (allowWakeSweep) {
-            wavePhase = 0f
-            wakeBoostTimer = 1.0f
-          }
           rebuildGlowShader()
           startSensors()
           lastFrameNanos = 0L
@@ -341,7 +335,6 @@ class EdithEarthWallpaperService : WallpaperService() {
         }
         stopSensors()
         angularVelocity = 0f
-        wakeBoostTimer = 0f
         pingActive.fill(false)
         if (!drawnAmbientStatic) {
           drawnAmbientStatic = true
@@ -531,13 +524,6 @@ class EdithEarthWallpaperService : WallpaperService() {
       smoothTiltOffset += (targetTiltOffset - smoothTiltOffset) * lerp
       smoothPitchOffset += (targetPitchOffset - smoothPitchOffset) * lerp
       smoothYawOffset += (targetYawOffset - smoothYawOffset) * lerp
-
-      // Wake-up ignition sweep decays back to calm resting cadence
-      if (wakeBoostTimer > 0f) {
-        wakeBoostTimer = (wakeBoostTimer - dt * 0.85f).coerceAtLeast(0f)
-      }
-      val waveSpeed = 0.28f + wakeBoostTimer * 0.18f
-      wavePhase = (wavePhase + dt * waveSpeed) % 1f
 
       // Horizontal drag spin inertia
       angularVelocity *= exp(-dt * 2.8f)
@@ -734,8 +720,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         }
       }
 
-      // 3. Continental landmass point cloud (monochrome silver; crimson on wave or tap shockwave)
-      val waveY = 1.05f - wavePhase * 1.55f
+      // 3. Continental landmass point cloud (monochrome silver; crimson exclusively on tap shockwave)
       var anyPingActive = false
       if (!ambientStatic) {
         for (p in 0 until maxPings) {
@@ -756,13 +741,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         val sy = projOut[1]
         if (sy > h + 16f || sy < apexY - 24f) continue
 
-        val crimsonBoost = if (ambientStatic) {
-          0f
-        } else {
-          val waveBoost = (1f - (abs(projOut[3] - waveY) / 0.18f).coerceIn(0f, 1f))
-          val bestPingBoost = if (anyPingActive) pingBoostAt(lx, ly, lz) else 0f
-          max(waveBoost, bestPingBoost)
-        }
+        val crimsonBoost = if (ambientStatic || !anyPingActive) 0f else pingBoostAt(lx, ly, lz)
         val alpha = (((78f + pz * 135f + crimsonBoost * 85f).coerceIn(40f, 255f)) * alphaScale).toInt()
         landPaint.color = if (crimsonBoost <= 0.02f) {
           Color.argb(alpha, 203, 213, 225)
@@ -790,12 +769,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         val hz = hubZ[i]
         project(hx, hy, hz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
         if (projOut[2] > 0.08f && projOut[1] <= h + 20f && projOut[1] >= apexY - 20f) {
-          val hubActive = if (ambientStatic) {
-            false
-          } else {
-            val hubPing = if (anyPingActive) pingBoostAt(hx, hy, hz) else 0f
-            abs(projOut[3] - waveY) < 0.18f || hubPing > 0.12f
-          }
+          val hubActive = !ambientStatic && anyPingActive && pingBoostAt(hx, hy, hz) > 0.12f
           if (hubActive) {
             pulsePaint.color = Color.argb(125, 224, 20, 50)
             canvas.drawCircle(projOut[0], projOut[1], 7.5f, pulsePaint)
