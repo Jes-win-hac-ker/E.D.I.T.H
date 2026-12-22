@@ -65,7 +65,7 @@ class EdithEarthWallpaperService : WallpaperService() {
       getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
     }
     private var fullyAwakeActive = false
-    private var goingToSleep = false
+    private var drawnAmbientStatic = false
     private var displayListenerRegistered = false
     private var receiverRegistered = false
 
@@ -83,14 +83,18 @@ class EdithEarthWallpaperService : WallpaperService() {
       override fun onReceive(context: Context?, intent: Intent?) {
         when (intent?.action) {
           Intent.ACTION_SCREEN_ON -> {
-            goingToSleep = false
             if (visible) {
               mainHandler.post { updatePowerMode(allowWakeSweep = true) }
             }
           }
           Intent.ACTION_SCREEN_OFF -> {
-            goingToSleep = true
-            mainHandler.post { updatePowerMode(allowWakeSweep = false) }
+            // Never call drawFrame() / lockHardwareCanvas() while the screen is turning off.
+            fullyAwakeActive = false
+            drawnAmbientStatic = false
+            stopSensors()
+            mainHandler.post {
+              Choreographer.getInstance().removeFrameCallback(this@NativeEarthEngine)
+            }
           }
         }
       }
@@ -256,14 +260,18 @@ class EdithEarthWallpaperService : WallpaperService() {
     ): Bundle? {
       when (action) {
         "android.wallpaper.wakingup" -> {
-          goingToSleep = false
           if (visible) {
             mainHandler.post { updatePowerMode(allowWakeSweep = true) }
           }
         }
         "android.wallpaper.goingtosleep" -> {
-          goingToSleep = true
-          mainHandler.post { updatePowerMode(allowWakeSweep = false) }
+          // Never call drawFrame() / lockHardwareCanvas() while going to sleep.
+          fullyAwakeActive = false
+          drawnAmbientStatic = false
+          stopSensors()
+          mainHandler.post {
+            Choreographer.getInstance().removeFrameCallback(this)
+          }
         }
       }
       return super.onCommand(action, x, y, z, extras, resultRequested)
@@ -293,7 +301,6 @@ class EdithEarthWallpaperService : WallpaperService() {
     }
 
     private fun isFullyAwake(): Boolean {
-      if (goingToSleep) return false
       if (powerManager?.isInteractive == false) return false
       val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
       return state == Display.STATE_ON
@@ -302,13 +309,16 @@ class EdithEarthWallpaperService : WallpaperService() {
     private fun updatePowerMode(allowWakeSweep: Boolean) {
       if (!visible) {
         fullyAwakeActive = false
+        drawnAmbientStatic = false
         mainHandler.post {
           Choreographer.getInstance().removeFrameCallback(this)
         }
         stopSensors()
         return
       }
+      val displayState = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
       if (isFullyAwake()) {
+        drawnAmbientStatic = false
         if (!fullyAwakeActive) {
           fullyAwakeActive = true
           if (allowWakeSweep) {
@@ -323,8 +333,8 @@ class EdithEarthWallpaperService : WallpaperService() {
             Choreographer.getInstance().postFrameCallback(this)
           }
         }
-      } else {
-        // Partial awake (Dozing / Peek / Ambient): 0 FPS, 0 sensors, single static dimmed frame
+      } else if (displayState == Display.STATE_DOZE || displayState == Display.STATE_DOZE_SUSPEND) {
+        // Partial awake (Dozing / Peek): 0 FPS, 0 sensors, at most ONE static dimmed frame
         fullyAwakeActive = false
         mainHandler.post {
           Choreographer.getInstance().removeFrameCallback(this)
@@ -333,8 +343,19 @@ class EdithEarthWallpaperService : WallpaperService() {
         angularVelocity = 0f
         wakeBoostTimer = 0f
         pingActive.fill(false)
-        rebuildGlowShader()
-        drawFrame(ambientStatic = true)
+        if (!drawnAmbientStatic) {
+          drawnAmbientStatic = true
+          rebuildGlowShader()
+          drawFrame(ambientStatic = true)
+        }
+      } else {
+        // Screen off or non-interactive non-doze: ZERO lockHardwareCanvas() calls
+        fullyAwakeActive = false
+        drawnAmbientStatic = false
+        mainHandler.post {
+          Choreographer.getInstance().removeFrameCallback(this)
+        }
+        stopSensors()
       }
     }
 
