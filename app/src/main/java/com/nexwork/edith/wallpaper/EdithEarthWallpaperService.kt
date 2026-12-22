@@ -76,7 +76,7 @@ class EdithEarthWallpaperService : WallpaperService() {
     }
 
     init {
-      val candidates = 1800
+      val candidates = 6400
       val goldenAngle = (PI * (3.0 - sqrt(5.0))).toFloat()
       val tmpX = FloatArray(candidates)
       val tmpY = FloatArray(candidates)
@@ -350,7 +350,7 @@ class EdithEarthWallpaperService : WallpaperService() {
           val b = (b0 + (94f - b0) * crestT).toInt().coerceIn(0, 255)
           Color.argb(alpha, r, g, b)
         }
-        val dotR = 1.8f + pz * 1.5f + waveBoost * 1.4f
+        val dotR = 1.35f + pz * 1.15f + waveBoost * 1.15f
         canvas.drawCircle(sx, sy, dotR, landPaint)
       }
 
