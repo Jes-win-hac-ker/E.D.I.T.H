@@ -1,18 +1,26 @@
 package com.nexwork.edith.wallpaper
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -31,7 +39,7 @@ class EdithEarthWallpaperService : WallpaperService() {
 
   override fun onCreateEngine(): Engine = NativeEarthEngine()
 
-  private inner class NativeEarthEngine : Engine(), Choreographer.FrameCallback {
+  private inner class NativeEarthEngine : Engine(), Choreographer.FrameCallback, SensorEventListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var visible = false
     private var surfaceWidth = 0
@@ -39,6 +47,43 @@ class EdithEarthWallpaperService : WallpaperService() {
     private var lastFrameNanos = 0L
     private var rotationRad = 0.65f
     private var wavePhase = 0f
+    private var wakeBoostTimer = 0f
+
+    // Pre-allocated scratch buffers for zero-allocation 120Hz render/sensor loops
+    private val projOut = FloatArray(4)
+    private val rotMatrix = FloatArray(9)
+    private val orientation = FloatArray(3)
+
+    // Visible-only gyroscope 3D parallax state
+    private val sensorManager: SensorManager? by lazy {
+      getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    }
+    private var parallaxSensor: Sensor? = null
+    private var sensorRegistered = false
+    private var hasSensorBaseline = false
+    private var basePitch = 0f
+    private var baseRoll = 0f
+    private var targetTiltOffset = 0f
+    private var targetPitchOffset = 0f
+    private var targetYawOffset = 0f
+    private var smoothTiltOffset = 0f
+    private var smoothPitchOffset = 0f
+    private var smoothYawOffset = 0f
+
+    // Touch spin inertia + fixed-size ring buffer of 3D tap shockwaves
+    private var downTouchX = 0f
+    private var downTouchY = 0f
+    private var lastTouchX = 0f
+    private var isDragging = false
+    private var angularVelocity = 0f
+
+    private val maxPings = 3
+    private val pingActive = BooleanArray(maxPings)
+    private val pingX = FloatArray(maxPings)
+    private val pingY = FloatArray(maxPings)
+    private val pingZ = FloatArray(maxPings)
+    private val pingProgress = FloatArray(maxPings)
+    private var nextPingSlot = 0
 
     // 3D unit-sphere landmass dots sampled from real continental lat/lon polygons
     private val landX: FloatArray
@@ -127,7 +172,7 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     override fun onCreate(surfaceHolder: SurfaceHolder) {
       super.onCreate(surfaceHolder)
-      setTouchEventsEnabled(false)
+      setTouchEventsEnabled(true)
     }
 
     override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -142,12 +187,16 @@ class EdithEarthWallpaperService : WallpaperService() {
       this.visible = visible
       if (visible) {
         rebuildGlowShader()
+        wavePhase = 0f
+        wakeBoostTimer = 1.0f
+        startSensors()
         lastFrameNanos = 0L
         mainHandler.post {
           Choreographer.getInstance().removeFrameCallback(this)
           Choreographer.getInstance().postFrameCallback(this)
         }
       } else {
+        stopSensors()
         mainHandler.post {
           Choreographer.getInstance().removeFrameCallback(this)
         }
@@ -156,6 +205,7 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     override fun onSurfaceDestroyed(holder: SurfaceHolder) {
       visible = false
+      stopSensors()
       mainHandler.post {
         Choreographer.getInstance().removeFrameCallback(this)
       }
@@ -164,10 +214,137 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     override fun onDestroy() {
       visible = false
+      stopSensors()
       mainHandler.post {
         Choreographer.getInstance().removeFrameCallback(this)
       }
       super.onDestroy()
+    }
+
+    private fun startSensors() {
+      if (sensorRegistered) return
+      val sm = sensorManager ?: return
+      val sensor = parallaxSensor
+        ?: (sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+          ?: sm.getDefaultSensor(Sensor.TYPE_GRAVITY)).also { parallaxSensor = it }
+        ?: return
+      hasSensorBaseline = false
+      targetTiltOffset = 0f
+      targetPitchOffset = 0f
+      targetYawOffset = 0f
+      sensorRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun stopSensors() {
+      if (!sensorRegistered) return
+      sensorManager?.unregisterListener(this)
+      sensorRegistered = false
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+      if (!visible) return
+      when (event.sensor.type) {
+        Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+          SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+          SensorManager.getOrientation(rotMatrix, orientation)
+          val pitch = orientation[1]
+          val roll = orientation[2]
+          if (!hasSensorBaseline) {
+            basePitch = pitch
+            baseRoll = roll
+            hasSensorBaseline = true
+            return
+          }
+          val dPitch = (pitch - basePitch).coerceIn(-0.45f, 0.45f)
+          val dRoll = (roll - baseRoll).coerceIn(-0.45f, 0.45f)
+          targetTiltOffset = (dRoll * 0.35f).coerceIn(-0.175f, 0.175f)
+          targetPitchOffset = (dPitch * 0.35f).coerceIn(-0.175f, 0.175f)
+          targetYawOffset = (dRoll * 0.22f).coerceIn(-0.14f, 0.14f)
+        }
+        Sensor.TYPE_GRAVITY -> {
+          val gx = (event.values[0] / 9.81f).coerceIn(-1f, 1f)
+          val gy = (event.values[1] / 9.81f).coerceIn(-1f, 1f)
+          if (!hasSensorBaseline) {
+            baseRoll = gx
+            basePitch = gy
+            hasSensorBaseline = true
+            return
+          }
+          val dRoll = (gx - baseRoll).coerceIn(-0.45f, 0.45f)
+          val dPitch = (gy - basePitch).coerceIn(-0.45f, 0.45f)
+          targetTiltOffset = (dRoll * 0.35f).coerceIn(-0.175f, 0.175f)
+          targetPitchOffset = (dPitch * 0.35f).coerceIn(-0.175f, 0.175f)
+          targetYawOffset = (dRoll * 0.22f).coerceIn(-0.14f, 0.14f)
+        }
+      }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onTouchEvent(event: MotionEvent) {
+      if (!visible) return
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          downTouchX = event.x
+          downTouchY = event.y
+          lastTouchX = event.x
+          isDragging = false
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val dx = event.x - lastTouchX
+          lastTouchX = event.x
+          if (abs(event.x - downTouchX) > 14f) {
+            isDragging = true
+            angularVelocity = (angularVelocity * 0.55f + dx * 0.045f).coerceIn(-3.2f, 3.2f)
+          }
+        }
+        MotionEvent.ACTION_UP -> {
+          if (!isDragging && abs(event.x - downTouchX) < 28f && abs(event.y - downTouchY) < 28f) {
+            spawnPing(event.x, event.y)
+          }
+        }
+      }
+    }
+
+    private fun spawnPing(screenX: Float, screenY: Float) {
+      if (surfaceWidth <= 0 || surfaceHeight <= 0) return
+      val (cx, cy, radius) = computeGlobeGeometry(surfaceWidth.toFloat(), surfaceHeight.toFloat())
+      var nx = (screenX - cx) / radius
+      var ny = (cy - screenY) / radius
+      val r2 = nx * nx + ny * ny
+      if (r2 > 1.30f) return
+      if (r2 > 0.99f) {
+        val invLen = 0.995f / sqrt(r2)
+        nx *= invLen
+        ny *= invLen
+      }
+      val nz = sqrt((1f - nx * nx - ny * ny).coerceAtLeast(0f))
+
+      val effectiveRot = rotationRad + smoothYawOffset
+      val cosRot = cos(effectiveRot)
+      val sinRot = sin(effectiveRot)
+      val tiltZ = 0.24f + smoothTiltOffset
+      val cosZ = cos(tiltZ)
+      val sinZ = sin(tiltZ)
+      val pitchX = 0.16f + smoothPitchOffset
+      val cosX = cos(pitchX)
+      val sinX = sin(pitchX)
+
+      // Inverse rotation: -pitchX, -tiltZ, -effectiveRot
+      val ty = ny * cosX + nz * sinX
+      val rz0 = -ny * sinX + nz * cosX
+      val rx = nx * cosZ + ty * sinZ
+      val ly = -nx * sinZ + ty * cosZ
+      val lx = rx * cosRot - rz0 * sinRot
+      val lz = rx * sinRot + rz0 * cosRot
+
+      val slot = nextPingSlot
+      nextPingSlot = (nextPingSlot + 1) % maxPings
+      pingX[slot] = lx
+      pingY[slot] = ly
+      pingZ[slot] = lz
+      pingProgress[slot] = 0f
+      pingActive[slot] = true
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -178,8 +355,38 @@ class EdithEarthWallpaperService : WallpaperService() {
         ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
       }
       lastFrameNanos = frameTimeNanos
-      rotationRad = (rotationRad + dt * 0.14f) % (2f * PI.toFloat())
-      wavePhase = (wavePhase + dt * 0.28f) % 1f
+
+      // Smooth gyroscope parallax offsets
+      val lerp = (dt * 8f).coerceIn(0f, 1f)
+      smoothTiltOffset += (targetTiltOffset - smoothTiltOffset) * lerp
+      smoothPitchOffset += (targetPitchOffset - smoothPitchOffset) * lerp
+      smoothYawOffset += (targetYawOffset - smoothYawOffset) * lerp
+
+      // Wake-up ignition sweep decays back to calm resting cadence
+      if (wakeBoostTimer > 0f) {
+        wakeBoostTimer = (wakeBoostTimer - dt * 0.85f).coerceAtLeast(0f)
+      }
+      val waveSpeed = 0.28f + wakeBoostTimer * 0.18f
+      wavePhase = (wavePhase + dt * waveSpeed) % 1f
+
+      // Horizontal drag spin inertia
+      angularVelocity *= exp(-dt * 2.8f)
+      if (abs(angularVelocity) < 0.002f) angularVelocity = 0f
+      val twoPi = 2f * PI.toFloat()
+      rotationRad = (rotationRad + dt * (0.14f + angularVelocity)) % twoPi
+      if (rotationRad < 0f) rotationRad += twoPi
+
+      // Advance active tap-to-ping shockwaves
+      for (i in 0 until maxPings) {
+        if (pingActive[i]) {
+          val next = pingProgress[i] + dt * 1.15f
+          if (next >= 1f) {
+            pingActive[i] = false
+          } else {
+            pingProgress[i] = next
+          }
+        }
+      }
 
       drawFrame()
       if (visible) {
@@ -238,6 +445,45 @@ class EdithEarthWallpaperService : WallpaperService() {
       }
     }
 
+    private fun project(
+      x: Float,
+      y: Float,
+      z: Float,
+      cosRot: Float,
+      sinRot: Float,
+      cosZ: Float,
+      sinZ: Float,
+      cosX: Float,
+      sinX: Float,
+      cx: Float,
+      cy: Float,
+      radius: Float,
+    ) {
+      val rx = x * cosRot + z * sinRot
+      val rz0 = -x * sinRot + z * cosRot
+      val tx = rx * cosZ - y * sinZ
+      val ty = rx * sinZ + y * cosZ
+      val py = ty * cosX - rz0 * sinX
+      val pz = ty * sinX + rz0 * cosX
+      projOut[0] = cx + tx * radius
+      projOut[1] = cy - py * radius
+      projOut[2] = pz
+      projOut[3] = py
+    }
+
+    private fun pingBoostAt(x: Float, y: Float, z: Float): Float {
+      var best = 0f
+      for (p in 0 until maxPings) {
+        if (!pingActive[p]) continue
+        val dot = x * pingX[p] + y * pingY[p] + z * pingZ[p]
+        val ringPos = pingProgress[p] * 1.35f
+        val ringDist = abs((1f - dot) - ringPos)
+        val boost = (1f - (ringDist / 0.16f).coerceIn(0f, 1f)) * (1f - pingProgress[p])
+        if (boost > best) best = boost
+      }
+      return best
+    }
+
     private fun renderEarth(canvas: Canvas) {
       val w = canvas.width.toFloat()
       val h = canvas.height.toFloat()
@@ -249,25 +495,16 @@ class EdithEarthWallpaperService : WallpaperService() {
       canvas.drawCircle(cx, cy, radius * 1.14f, glowPaint)
       canvas.drawCircle(cx, cy, radius * 0.995f, corePaint)
 
-      val cosRot = cos(rotationRad)
-      val sinRot = sin(rotationRad)
-      // 23.4° axial tilt + subtle forward camera pitch
-      val tiltZ = 0.24f
+      val effectiveRot = rotationRad + smoothYawOffset
+      val cosRot = cos(effectiveRot)
+      val sinRot = sin(effectiveRot)
+      // 23.4° axial tilt + subtle forward camera pitch + gyro parallax offsets
+      val tiltZ = 0.24f + smoothTiltOffset
       val cosZ = cos(tiltZ)
       val sinZ = sin(tiltZ)
-      val pitchX = 0.16f
+      val pitchX = 0.16f + smoothPitchOffset
       val cosX = cos(pitchX)
       val sinX = sin(pitchX)
-
-      fun project(x: Float, y: Float, z: Float): FloatArray {
-        val rx = x * cosRot + z * sinRot
-        val rz0 = -x * sinRot + z * cosRot
-        val tx = rx * cosZ - y * sinZ
-        val ty = rx * sinZ + y * cosZ
-        val py = ty * cosX - rz0 * sinX
-        val pz = ty * sinX + rz0 * cosX
-        return floatArrayOf(cx + tx * radius, cy - py * radius, pz, py)
-      }
 
       // 2. Wireframe graticule (12 meridians + 5 upper parallels)
       val meridianCount = 12
@@ -282,14 +519,14 @@ class EdithEarthWallpaperService : WallpaperService() {
         for (s in 0..steps) {
           val lat = (-0.4f + s.toFloat() / steps * 0.9f) * PI.toFloat()
           val clat = cos(lat)
-          val p = project(clat * sl, sin(lat), clat * cl)
-          if (p[2] > 0.02f && p[1] <= h + 40f) {
+          project(clat * sl, sin(lat), clat * cl, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
+          if (projOut[2] > 0.02f && projOut[1] <= h + 40f) {
             if (prevOk) {
-              graticulePaint.color = Color.argb((34 + (p[2] * 62).toInt()).coerceIn(22, 108), 100, 116, 139)
-              canvas.drawLine(px, py, p[0], p[1], graticulePaint)
+              graticulePaint.color = Color.argb((34 + (projOut[2] * 62).toInt()).coerceIn(22, 108), 100, 116, 139)
+              canvas.drawLine(px, py, projOut[0], projOut[1], graticulePaint)
             }
-            px = p[0]
-            py = p[1]
+            px = projOut[0]
+            py = projOut[1]
             prevOk = true
           } else {
             prevOk = false
@@ -308,14 +545,14 @@ class EdithEarthWallpaperService : WallpaperService() {
         var py = 0f
         for (s in 0..lonSteps) {
           val lon = (s.toFloat() / lonSteps) * (2f * PI.toFloat())
-          val p = project(clat * sin(lon), slat, clat * cos(lon))
-          if (p[2] > 0.02f && p[1] <= h + 40f) {
+          project(clat * sin(lon), slat, clat * cos(lon), cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
+          if (projOut[2] > 0.02f && projOut[1] <= h + 40f) {
             if (prevOk) {
-              graticulePaint.color = Color.argb((28 + (p[2] * 56).toInt()).coerceIn(20, 96), 100, 116, 139)
-              canvas.drawLine(px, py, p[0], p[1], graticulePaint)
+              graticulePaint.color = Color.argb((28 + (projOut[2] * 56).toInt()).coerceIn(20, 96), 100, 116, 139)
+              canvas.drawLine(px, py, projOut[0], projOut[1], graticulePaint)
             }
-            px = p[0]
-            py = p[1]
+            px = projOut[0]
+            py = projOut[1]
             prevOk = true
           } else {
             prevOk = false
@@ -323,51 +560,67 @@ class EdithEarthWallpaperService : WallpaperService() {
         }
       }
 
-      // 3. Continental landmass point cloud (monochrome silver; crimson exclusively on wave pass)
+      // 3. Continental landmass point cloud (monochrome silver; crimson on wave or tap shockwave)
       val waveY = 1.05f - wavePhase * 1.55f
+      var anyPingActive = false
+      for (p in 0 until maxPings) {
+        if (pingActive[p]) {
+          anyPingActive = true
+          break
+        }
+      }
       for (i in 0 until landCount) {
-        val p = project(landX[i], landY[i], landZ[i])
-        val pz = p[2]
+        val lx = landX[i]
+        val ly = landY[i]
+        val lz = landZ[i]
+        project(lx, ly, lz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
+        val pz = projOut[2]
         if (pz <= 0.05f) continue
-        val sx = p[0]
-        val sy = p[1]
+        val sx = projOut[0]
+        val sy = projOut[1]
         if (sy > h + 16f || sy < apexY - 24f) continue
 
-        val waveBoost = (1f - (abs(p[3] - waveY) / 0.18f).coerceIn(0f, 1f))
-        val alpha = ((78f + pz * 135f + waveBoost * 85f).toInt()).coerceIn(40, 255)
-        landPaint.color = if (waveBoost <= 0.02f) {
+        val waveBoost = (1f - (abs(projOut[3] - waveY) / 0.18f).coerceIn(0f, 1f))
+        val bestPingBoost = if (anyPingActive) pingBoostAt(lx, ly, lz) else 0f
+        val crimsonBoost = max(waveBoost, bestPingBoost)
+        val alpha = ((78f + pz * 135f + crimsonBoost * 85f).toInt()).coerceIn(40, 255)
+        landPaint.color = if (crimsonBoost <= 0.02f) {
           Color.argb(alpha, 203, 213, 225)
         } else {
           // Linearly blend monochrome silver (203, 213, 225) -> Stark Crimson #E01432 (224, 20, 50)
           // and push crest toward AA Crimson Bright #FF4D5E (255, 77, 94) above 0.65f.
-          val baseT = (waveBoost / 0.65f).coerceIn(0f, 1f)
+          val baseT = (crimsonBoost / 0.65f).coerceIn(0f, 1f)
           val r0 = (203f + (224f - 203f) * baseT)
           val g0 = (213f + (20f - 213f) * baseT)
           val b0 = (225f + (50f - 225f) * baseT)
-          val crestT = if (waveBoost > 0.65f) ((waveBoost - 0.65f) / 0.35f).coerceIn(0f, 1f) else 0f
+          val crestT = if (crimsonBoost > 0.65f) ((crimsonBoost - 0.65f) / 0.35f).coerceIn(0f, 1f) else 0f
           val r = (r0 + (255f - r0) * crestT).toInt().coerceIn(0, 255)
           val g = (g0 + (77f - g0) * crestT).toInt().coerceIn(0, 255)
           val b = (b0 + (94f - b0) * crestT).toInt().coerceIn(0, 255)
           Color.argb(alpha, r, g, b)
         }
-        val dotR = 1.35f + pz * 1.15f + waveBoost * 1.15f
+        val dotR = 1.35f + pz * 1.15f + crimsonBoost * 1.15f
         canvas.drawCircle(sx, sy, dotR, landPaint)
       }
 
-      // 4. Hub beacon nodes (monochrome resting; Stark Crimson flash when wave crosses)
+      // 4. Hub beacon nodes (monochrome resting; Stark Crimson flash on wave or tap shockwave)
       for (i in hubX.indices) {
-        val p = project(hubX[i], hubY[i], hubZ[i])
-        if (p[2] > 0.08f && p[1] <= h + 20f && p[1] >= apexY - 20f) {
-          if (abs(p[3] - waveY) < 0.18f) {
+        val hx = hubX[i]
+        val hy = hubY[i]
+        val hz = hubZ[i]
+        project(hx, hy, hz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
+        if (projOut[2] > 0.08f && projOut[1] <= h + 20f && projOut[1] >= apexY - 20f) {
+          val hubPing = if (anyPingActive) pingBoostAt(hx, hy, hz) else 0f
+          if (abs(projOut[3] - waveY) < 0.18f || hubPing > 0.12f) {
             pulsePaint.color = Color.argb(125, 224, 20, 50)
-            canvas.drawCircle(p[0], p[1], 7.5f, pulsePaint)
+            canvas.drawCircle(projOut[0], projOut[1], 7.5f, pulsePaint)
             pulsePaint.color = Color.argb(250, 255, 77, 94)
-            canvas.drawCircle(p[0], p[1], 2.8f, pulsePaint)
+            canvas.drawCircle(projOut[0], projOut[1], 2.8f, pulsePaint)
           } else {
             pulsePaint.color = Color.argb(72, 203, 213, 225)
-            canvas.drawCircle(p[0], p[1], 6.5f, pulsePaint)
+            canvas.drawCircle(projOut[0], projOut[1], 6.5f, pulsePaint)
             pulsePaint.color = Color.argb(235, 248, 250, 252)
-            canvas.drawCircle(p[0], p[1], 2.5f, pulsePaint)
+            canvas.drawCircle(projOut[0], projOut[1], 2.5f, pulsePaint)
           }
         }
       }
