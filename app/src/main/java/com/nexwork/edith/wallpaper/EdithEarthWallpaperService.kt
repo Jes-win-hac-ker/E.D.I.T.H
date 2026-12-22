@@ -11,8 +11,6 @@ import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
 import android.view.SurfaceHolder
-import com.nexwork.edith.data.LauncherRepository
-import com.nexwork.edith.theme.toGlobePalette
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -28,7 +26,8 @@ import kotlin.math.tan
  * ZERO [android.hardware.display.VirtualDisplay], ZERO [android.app.Presentation], and ZERO
  * Chromium WebView process—eliminating the Android 15 `DisplayPowerController` / `displayGroupId 0`
  * wake-from-sleep stall while matching E.D.I.T.H's 54% horizon apex, 23.4° axial tilt, continent
- * landmass clusters, 3D SLERP orbital arcs, radar wave sweep, and active launcher accent palette.
+ * landmass clusters, 3D SLERP orbital arcs, and pure monochrome surface with Stark Crimson
+ * (`#E01432` -> `#FF4D5E`) flaring exclusively as the radar wave passes.
  */
 class EdithEarthWallpaperService : WallpaperService() {
 
@@ -42,14 +41,6 @@ class EdithEarthWallpaperService : WallpaperService() {
     private var lastFrameNanos = 0L
     private var rotationRad = 0.65f
     private var wavePhase = 0f
-
-    // Active palette synced from E.D.I.T.H launcher settings
-    private var accentR = 56
-    private var accentG = 189
-    private var accentB = 248
-    private var graticuleR = 44
-    private var graticuleG = 84
-    private var graticuleB = 112
 
     // 3D unit-sphere landmass dots sampled from real continental lat/lon polygons
     private val landX: FloatArray
@@ -149,7 +140,6 @@ class EdithEarthWallpaperService : WallpaperService() {
         hubY[i] = sin(lat)
         hubZ[i] = cos(lat) * cos(lon)
       }
-      syncAccentPalette()
     }
 
     override fun onCreate(surfaceHolder: SurfaceHolder) {
@@ -161,7 +151,6 @@ class EdithEarthWallpaperService : WallpaperService() {
       super.onSurfaceChanged(holder, format, width, height)
       surfaceWidth = width
       surfaceHeight = height
-      syncAccentPalette()
       rebuildGlowShader()
       if (visible) drawFrame()
     }
@@ -169,7 +158,6 @@ class EdithEarthWallpaperService : WallpaperService() {
     override fun onVisibilityChanged(visible: Boolean) {
       this.visible = visible
       if (visible) {
-        syncAccentPalette()
         rebuildGlowShader()
         lastFrameNanos = 0L
         mainHandler.post {
@@ -216,18 +204,6 @@ class EdithEarthWallpaperService : WallpaperService() {
       }
     }
 
-    private fun syncAccentPalette() {
-      val palette = runCatching {
-        LauncherRepository(applicationContext).getLauncherSettings().accentPreset.toGlobePalette()
-      }.getOrNull() ?: return
-      accentR = (palette.accentHex shr 16) and 0xFF
-      accentG = (palette.accentHex shr 8) and 0xFF
-      accentB = palette.accentHex and 0xFF
-      graticuleR = (palette.graticuleHex shr 16) and 0xFF
-      graticuleG = (palette.graticuleHex shr 8) and 0xFF
-      graticuleB = palette.graticuleHex and 0xFF
-    }
-
     private fun computeGlobeGeometry(w: Float, h: Float): Triple<Float, Float, Float> {
       // Exact perspective projection matching globe/index.html (fov 45°, apexY = -10 - 0.10*halfH)
       val aspect = w / h.coerceAtLeast(1f)
@@ -252,8 +228,8 @@ class EdithEarthWallpaperService : WallpaperService() {
         cy,
         radius * 1.14f,
         intArrayOf(
-          Color.argb(58, accentR, accentG, accentB),
-          Color.argb(24, accentR, accentG, accentB),
+          Color.argb(46, 203, 213, 225),
+          Color.argb(18, 148, 163, 184),
           Color.TRANSPARENT,
         ),
         floatArrayOf(0.82f, 0.92f, 1.0f),
@@ -326,7 +302,7 @@ class EdithEarthWallpaperService : WallpaperService() {
           val p = project(clat * sl, sin(lat), clat * cl)
           if (p[2] > 0.02f && p[1] <= h + 40f) {
             if (prevOk) {
-              graticulePaint.color = Color.argb((34 + (p[2] * 62).toInt()).coerceIn(22, 108), graticuleR, graticuleG, graticuleB)
+              graticulePaint.color = Color.argb((34 + (p[2] * 62).toInt()).coerceIn(22, 108), 100, 116, 139)
               canvas.drawLine(px, py, p[0], p[1], graticulePaint)
             }
             px = p[0]
@@ -352,7 +328,7 @@ class EdithEarthWallpaperService : WallpaperService() {
           val p = project(clat * sin(lon), slat, clat * cos(lon))
           if (p[2] > 0.02f && p[1] <= h + 40f) {
             if (prevOk) {
-              graticulePaint.color = Color.argb((28 + (p[2] * 56).toInt()).coerceIn(20, 96), graticuleR, graticuleG, graticuleB)
+              graticulePaint.color = Color.argb((28 + (p[2] * 56).toInt()).coerceIn(20, 96), 100, 116, 139)
               canvas.drawLine(px, py, p[0], p[1], graticulePaint)
             }
             px = p[0]
@@ -364,7 +340,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         }
       }
 
-      // 3. Continental landmass point cloud + sweeping radar wave
+      // 3. Continental landmass point cloud (monochrome silver; crimson exclusively on wave pass)
       val waveY = 1.05f - wavePhase * 1.55f
       for (i in 0 until landCount) {
         val p = project(landX[i], landY[i], landZ[i])
@@ -374,12 +350,22 @@ class EdithEarthWallpaperService : WallpaperService() {
         val sy = p[1]
         if (sy > h + 16f || sy < apexY - 24f) continue
 
-        val waveBoost = (1f - (abs(p[3] - waveY) / 0.16f).coerceIn(0f, 1f))
-        val alpha = ((78f + pz * 135f + waveBoost * 80f).toInt()).coerceIn(40, 255)
-        landPaint.color = if (waveBoost > 0.35f) {
-          Color.argb(alpha, (accentR + 60).coerceAtMost(255), (accentG + 60).coerceAtMost(255), (accentB + 60).coerceAtMost(255))
+        val waveBoost = (1f - (abs(p[3] - waveY) / 0.18f).coerceIn(0f, 1f))
+        val alpha = ((78f + pz * 135f + waveBoost * 85f).toInt()).coerceIn(40, 255)
+        landPaint.color = if (waveBoost <= 0.02f) {
+          Color.argb(alpha, 203, 213, 225)
         } else {
-          Color.argb(alpha, accentR, accentG, accentB)
+          // Linearly blend monochrome silver (203, 213, 225) -> Stark Crimson #E01432 (224, 20, 50)
+          // and push crest toward AA Crimson Bright #FF4D5E (255, 77, 94) above 0.65f.
+          val baseT = (waveBoost / 0.65f).coerceIn(0f, 1f)
+          val r0 = (203f + (224f - 203f) * baseT)
+          val g0 = (213f + (20f - 213f) * baseT)
+          val b0 = (225f + (50f - 225f) * baseT)
+          val crestT = if (waveBoost > 0.65f) ((waveBoost - 0.65f) / 0.35f).coerceIn(0f, 1f) else 0f
+          val r = (r0 + (255f - r0) * crestT).toInt().coerceIn(0, 255)
+          val g = (g0 + (77f - g0) * crestT).toInt().coerceIn(0, 255)
+          val b = (b0 + (94f - b0) * crestT).toInt().coerceIn(0, 255)
+          Color.argb(alpha, r, g, b)
         }
         val dotR = 1.8f + pz * 1.5f + waveBoost * 1.4f
         canvas.drawCircle(sx, sy, dotR, landPaint)
@@ -400,6 +386,7 @@ class EdithEarthWallpaperService : WallpaperService() {
         var started = false
         var pulseX = 0f
         var pulseY = 0f
+        var pulseSphereY = 0f
         var pulseVisible = false
         val pulseT = (wavePhase + idx * 0.13f) % 1f
         val pulseSeg = (pulseT * arcSegs).toInt().coerceIn(0, arcSegs)
@@ -420,33 +407,48 @@ class EdithEarthWallpaperService : WallpaperService() {
             if (s == pulseSeg) {
               pulseX = p[0]
               pulseY = p[1]
+              pulseSphereY = p[3]
               pulseVisible = true
             }
           } else {
             started = false
           }
         }
-        arcPaint.color = Color.argb(115, accentR, accentG, accentB)
+        arcPaint.color = Color.argb(95, 148, 163, 184)
         canvas.drawPath(reusablePath, arcPaint)
         if (pulseVisible) {
-          pulsePaint.color = Color.argb(235, 248, 250, 252)
-          canvas.drawCircle(pulseX, pulseY, 3.2f, pulsePaint)
+          if (abs(pulseSphereY - waveY) < 0.18f) {
+            pulsePaint.color = Color.argb(120, 224, 20, 50)
+            canvas.drawCircle(pulseX, pulseY, 5.8f, pulsePaint)
+            pulsePaint.color = Color.argb(250, 255, 77, 94)
+            canvas.drawCircle(pulseX, pulseY, 3.2f, pulsePaint)
+          } else {
+            pulsePaint.color = Color.argb(235, 248, 250, 252)
+            canvas.drawCircle(pulseX, pulseY, 3.2f, pulsePaint)
+          }
         }
       }
 
-      // 5. Hub beacon nodes
+      // 5. Hub beacon nodes (monochrome resting; Stark Crimson flash when wave crosses)
       for (i in hubX.indices) {
         val p = project(hubX[i], hubY[i], hubZ[i])
         if (p[2] > 0.08f && p[1] <= h + 20f && p[1] >= apexY - 20f) {
-          pulsePaint.color = Color.argb(100, accentR, accentG, accentB)
-          canvas.drawCircle(p[0], p[1], 6.5f, pulsePaint)
-          pulsePaint.color = Color.argb(235, 248, 250, 252)
-          canvas.drawCircle(p[0], p[1], 2.5f, pulsePaint)
+          if (abs(p[3] - waveY) < 0.18f) {
+            pulsePaint.color = Color.argb(125, 224, 20, 50)
+            canvas.drawCircle(p[0], p[1], 7.5f, pulsePaint)
+            pulsePaint.color = Color.argb(250, 255, 77, 94)
+            canvas.drawCircle(p[0], p[1], 2.8f, pulsePaint)
+          } else {
+            pulsePaint.color = Color.argb(72, 203, 213, 225)
+            canvas.drawCircle(p[0], p[1], 6.5f, pulsePaint)
+            pulsePaint.color = Color.argb(235, 248, 250, 252)
+            canvas.drawCircle(p[0], p[1], 2.5f, pulsePaint)
+          }
         }
       }
 
-      // 6. Planetary rim
-      rimPaint.color = Color.argb(145, accentR, accentG, accentB)
+      // 6. Planetary rim (monochrome silver)
+      rimPaint.color = Color.argb(135, 203, 213, 225)
       canvas.drawCircle(cx, cy, radius, rimPaint)
     }
 
