@@ -264,9 +264,11 @@ fun MainScreen(
       runCatching { context.unregisterReceiver(receiver) }
     }
   }
+  val currentIsResumed by rememberUpdatedState(isResumed)
   DisposableEffect(context) {
     val packageReceiver = object : BroadcastReceiver() {
       override fun onReceive(ctx: Context?, intent: Intent?) {
+        if (!currentIsResumed) return
         val pkg = intent?.data?.schemeSpecificPart
         viewModel.refreshLauncherData(invalidatedPackage = pkg)
       }

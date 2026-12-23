@@ -63,7 +63,8 @@
             android:name=".wallpaper.EdithEarthWallpaperService"
             android:exported="true"
             android:label="E.D.I.T.H Orbital Earth"
-            android:permission="android.permission.BIND_WALLPAPER">
+            android:permission="android.permission.BIND_WALLPAPER"
+            android:process=":wallpaper">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />
             </intent-filter>

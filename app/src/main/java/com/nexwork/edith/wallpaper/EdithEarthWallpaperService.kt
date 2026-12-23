@@ -17,10 +17,9 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
-import android.view.Choreographer
 import android.view.Display
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -34,45 +33,74 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Option A — Native Hardware-Accelerated 3D Wireframe Earth Live Wallpaper.
+ * Option A — Native Software-Canvas 3D Wireframe Earth Live Wallpaper.
  *
- * Renders directly onto the WallpaperService [SurfaceHolder] via `lockHardwareCanvas()` with
- * ZERO [android.hardware.display.VirtualDisplay], ZERO [android.app.Presentation], and ZERO
- * Chromium WebView process—eliminating the Android 15 `DisplayPowerController` / `displayGroupId 0`
- * wake-from-sleep stall while matching E.D.I.T.H's 54% horizon apex, 23.4° axial tilt, continent
- * landmass clusters, 3D SLERP orbital arcs, and pure monochrome surface with Stark Crimson
- * (`#E01432` -> `#FF4D5E`) flaring exclusively as the radar wave passes.
+ * Runs in an isolated `:wallpaper` process on a dedicated [HandlerThread] and renders directly onto
+ * the WallpaperService [SurfaceHolder] via software `lockCanvas()` with ZERO
+ * [android.hardware.display.VirtualDisplay], ZERO [android.app.Presentation], ZERO Chromium WebView,
+ * and ZERO GPU/EGL `HardwareRenderer` fences—eliminating Android 15 `DisplayPowerController` /
+ * `displayGroupId 0` wake-from-sleep stalls while matching E.D.I.T.H's 54% horizon apex, 23.4° axial
+ * tilt, continent landmass clusters, and pure monochrome surface with Stark Crimson
+ * (`#E01432` -> `#FF4D5E`) flaring exclusively on reactive tap shockwaves.
  */
 class EdithEarthWallpaperService : WallpaperService() {
 
   override fun onCreateEngine(): Engine = NativeEarthEngine()
 
-  private inner class NativeEarthEngine : Engine(), Choreographer.FrameCallback, SensorEventListener {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var visible = false
-    private var surfaceWidth = 0
-    private var surfaceHeight = 0
+  private inner class NativeEarthEngine : Engine(), SensorEventListener {
+    private val surfaceLock = Any()
+    private var renderThread: HandlerThread? = null
+    @Volatile private var renderHandler: Handler? = null
+
+    @Volatile private var visible = false
+    @Volatile private var surfaceReady = false
+    @Volatile private var surfaceWidth = 0
+    @Volatile private var surfaceHeight = 0
+    @Volatile private var fullyAwakeActive = false
+    @Volatile private var destroyed = false
+
     private var lastFrameNanos = 0L
     private var rotationRad = 0.65f
+    private val targetFrameMs = 16L
 
-    // Partial-awake / doze gating: 0 FPS + 0 sensors until fully awake (interactive + STATE_ON)
+    // Partial-awake / doze gating: 0 FPS + 0 sensors + 0 draws unless fully awake (interactive + STATE_ON)
     private val powerManager: PowerManager? by lazy {
       getSystemService(Context.POWER_SERVICE) as? PowerManager
     }
     private val displayManager: DisplayManager? by lazy {
       getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
     }
-    private var fullyAwakeActive = false
-    private var drawnAmbientStatic = false
     private var displayListenerRegistered = false
     private var receiverRegistered = false
+
+    private val frameRunnable = object : Runnable {
+      override fun run() {
+        if (destroyed || !fullyAwakeActive || !visible || !surfaceReady) return
+        val frameStartNanos = System.nanoTime()
+        val dt = if (lastFrameNanos == 0L) {
+          0.016f
+        } else {
+          ((frameStartNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        }
+        lastFrameNanos = frameStartNanos
+
+        stepSimulation(dt)
+        drawFrame()
+
+        if (!destroyed && fullyAwakeActive && visible && surfaceReady) {
+          val elapsedMs = (System.nanoTime() - frameStartNanos) / 1_000_000L
+          val delayMs = (targetFrameMs - elapsedMs).coerceAtLeast(1L)
+          renderHandler?.postDelayed(this, delayMs)
+        }
+      }
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
       override fun onDisplayAdded(displayId: Int) = Unit
       override fun onDisplayRemoved(displayId: Int) = Unit
       override fun onDisplayChanged(displayId: Int) {
-        if (displayId == Display.DEFAULT_DISPLAY && visible) {
-          mainHandler.post { updatePowerMode(allowWakeSweep = true) }
+        if (displayId == Display.DEFAULT_DISPLAY) {
+          renderHandler?.post { updatePowerMode() }
         }
       }
     }
@@ -81,17 +109,21 @@ class EdithEarthWallpaperService : WallpaperService() {
       override fun onReceive(context: Context?, intent: Intent?) {
         when (intent?.action) {
           Intent.ACTION_SCREEN_ON -> {
-            if (visible) {
-              mainHandler.post { updatePowerMode(allowWakeSweep = true) }
-            }
+            renderHandler?.post { updatePowerMode() }
           }
           Intent.ACTION_SCREEN_OFF -> {
-            // Never call drawFrame() / lockHardwareCanvas() while the screen is turning off.
+            // Never call drawFrame() / lockCanvas() while the screen is turning off.
             fullyAwakeActive = false
-            drawnAmbientStatic = false
-            stopSensors()
-            mainHandler.post {
-              Choreographer.getInstance().removeFrameCallback(this@NativeEarthEngine)
+            val h = renderHandler
+            if (h != null) {
+              h.removeCallbacks(frameRunnable)
+              h.post {
+                stopSensors()
+                angularVelocity = 0f
+                pingActive.fill(false)
+              }
+            } else {
+              stopSensors()
             }
           }
         }
@@ -221,29 +253,49 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     override fun onCreate(surfaceHolder: SurfaceHolder) {
       super.onCreate(surfaceHolder)
+      destroyed = false
+      val thread = HandlerThread("EdithWallpaperRender")
+      thread.start()
+      renderThread = thread
+      renderHandler = Handler(thread.looper)
       setTouchEventsEnabled(true)
       registerScreenReceiver()
     }
 
+    override fun onSurfaceCreated(holder: SurfaceHolder) {
+      super.onSurfaceCreated(holder)
+      synchronized(surfaceLock) {
+        surfaceReady = true
+      }
+    }
+
     override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
       super.onSurfaceChanged(holder, format, width, height)
-      surfaceWidth = width
-      surfaceHeight = height
-      rebuildGlowShader()
-      if (visible) drawFrame(ambientStatic = !fullyAwakeActive)
+      synchronized(surfaceLock) {
+        surfaceWidth = width
+        surfaceHeight = height
+        surfaceReady = width > 0 && height > 0
+      }
+      renderHandler?.post {
+        rebuildGlowShader()
+        updatePowerMode()
+      }
     }
 
     override fun onVisibilityChanged(visible: Boolean) {
       this.visible = visible
       if (visible) {
         startDisplayListener()
-        updatePowerMode(allowWakeSweep = true)
+        renderHandler?.post { updatePowerMode() }
       } else {
         stopDisplayListener()
         fullyAwakeActive = false
-        stopSensors()
-        mainHandler.post {
-          Choreographer.getInstance().removeFrameCallback(this)
+        val h = renderHandler
+        if (h != null) {
+          h.removeCallbacks(frameRunnable)
+          h.post { stopSensors() }
+        } else {
+          stopSensors()
         }
       }
     }
@@ -258,17 +310,21 @@ class EdithEarthWallpaperService : WallpaperService() {
     ): Bundle? {
       when (action) {
         "android.wallpaper.wakingup" -> {
-          if (visible) {
-            mainHandler.post { updatePowerMode(allowWakeSweep = true) }
-          }
+          renderHandler?.post { updatePowerMode() }
         }
         "android.wallpaper.goingtosleep" -> {
-          // Never call drawFrame() / lockHardwareCanvas() while going to sleep.
+          // Never call drawFrame() / lockCanvas() while going to sleep.
           fullyAwakeActive = false
-          drawnAmbientStatic = false
-          stopSensors()
-          mainHandler.post {
-            Choreographer.getInstance().removeFrameCallback(this)
+          val h = renderHandler
+          if (h != null) {
+            h.removeCallbacks(frameRunnable)
+            h.post {
+              stopSensors()
+              angularVelocity = 0f
+              pingActive.fill(false)
+            }
+          } else {
+            stopSensors()
           }
         }
       }
@@ -278,83 +334,69 @@ class EdithEarthWallpaperService : WallpaperService() {
     override fun onSurfaceDestroyed(holder: SurfaceHolder) {
       visible = false
       fullyAwakeActive = false
+      synchronized(surfaceLock) {
+        surfaceReady = false
+      }
       stopDisplayListener()
-      stopSensors()
-      mainHandler.post {
-        Choreographer.getInstance().removeFrameCallback(this)
+      val h = renderHandler
+      if (h != null) {
+        h.removeCallbacks(frameRunnable)
+        h.post { stopSensors() }
+      } else {
+        stopSensors()
       }
       super.onSurfaceDestroyed(holder)
     }
 
     override fun onDestroy() {
+      destroyed = true
       visible = false
       fullyAwakeActive = false
+      synchronized(surfaceLock) {
+        surfaceReady = false
+      }
       stopDisplayListener()
       unregisterScreenReceiver()
       stopSensors()
-      mainHandler.post {
-        Choreographer.getInstance().removeFrameCallback(this)
-      }
+      renderHandler?.removeCallbacksAndMessages(null)
+      renderThread?.quitSafely()
+      renderHandler = null
+      renderThread = null
       super.onDestroy()
     }
 
     private fun isFullyAwake(): Boolean {
-      if (powerManager?.isInteractive == false) return false
-      val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
+      if (destroyed || !visible || !surfaceReady) return false
+      if (isPreview) return true
+      if (powerManager?.isInteractive != true) return false
+      val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: return false
       return state == Display.STATE_ON
     }
 
-    private fun updatePowerMode(allowWakeSweep: Boolean) {
-      if (!visible) {
-        fullyAwakeActive = false
-        drawnAmbientStatic = false
-        mainHandler.post {
-          Choreographer.getInstance().removeFrameCallback(this)
-        }
-        stopSensors()
-        return
-      }
-      val displayState = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_ON
+    private fun updatePowerMode() {
+      val h = renderHandler ?: return
       if (isFullyAwake()) {
-        drawnAmbientStatic = false
         if (!fullyAwakeActive) {
           fullyAwakeActive = true
           rebuildGlowShader()
           startSensors()
           lastFrameNanos = 0L
-          mainHandler.post {
-            Choreographer.getInstance().removeFrameCallback(this)
-            Choreographer.getInstance().postFrameCallback(this)
-          }
+          h.removeCallbacks(frameRunnable)
+          h.post(frameRunnable)
         }
-      } else if (displayState == Display.STATE_DOZE || displayState == Display.STATE_DOZE_SUSPEND) {
-        // Partial awake (Dozing / Peek): 0 FPS, 0 sensors, at most ONE static dimmed frame
+      } else {
+        // Sleep / Doze / Ambient / invisible / surface destroyed: 0 FPS, 0 sensors, 0 draws
         fullyAwakeActive = false
-        mainHandler.post {
-          Choreographer.getInstance().removeFrameCallback(this)
-        }
+        h.removeCallbacks(frameRunnable)
         stopSensors()
         angularVelocity = 0f
         pingActive.fill(false)
-        if (!drawnAmbientStatic) {
-          drawnAmbientStatic = true
-          rebuildGlowShader()
-          drawFrame(ambientStatic = true)
-        }
-      } else {
-        // Screen off or non-interactive non-doze: ZERO lockHardwareCanvas() calls
-        fullyAwakeActive = false
-        drawnAmbientStatic = false
-        mainHandler.post {
-          Choreographer.getInstance().removeFrameCallback(this)
-        }
-        stopSensors()
       }
     }
 
     private fun startDisplayListener() {
       if (displayListenerRegistered) return
-      displayManager?.registerDisplayListener(displayListener, mainHandler)
+      displayManager?.registerDisplayListener(displayListener, renderHandler)
       displayListenerRegistered = true
     }
 
@@ -385,7 +427,8 @@ class EdithEarthWallpaperService : WallpaperService() {
     }
 
     private fun startSensors() {
-      if (sensorRegistered) return
+      if (sensorRegistered || destroyed) return
+      val h = renderHandler ?: return
       val sm = sensorManager ?: return
       val sensor = parallaxSensor
         ?: (sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
@@ -395,7 +438,7 @@ class EdithEarthWallpaperService : WallpaperService() {
       targetTiltOffset = 0f
       targetPitchOffset = 0f
       targetYawOffset = 0f
-      sensorRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+      sensorRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, h)
     }
 
     private fun stopSensors() {
@@ -446,6 +489,7 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     override fun onTouchEvent(event: MotionEvent) {
       if (!visible || !fullyAwakeActive) return
+      val h = renderHandler ?: return
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           downTouchX = event.x
@@ -458,12 +502,20 @@ class EdithEarthWallpaperService : WallpaperService() {
           lastTouchX = event.x
           if (abs(event.x - downTouchX) > 14f) {
             isDragging = true
-            angularVelocity = (angularVelocity * 0.55f + dx * 0.045f).coerceIn(-3.2f, 3.2f)
+            h.post {
+              if (fullyAwakeActive) {
+                angularVelocity = (angularVelocity * 0.55f + dx * 0.045f).coerceIn(-3.2f, 3.2f)
+              }
+            }
           }
         }
         MotionEvent.ACTION_UP -> {
           if (!isDragging && abs(event.x - downTouchX) < 28f && abs(event.y - downTouchY) < 28f) {
-            spawnPing(event.x, event.y)
+            val tapX = event.x
+            val tapY = event.y
+            h.post {
+              if (fullyAwakeActive) spawnPing(tapX, tapY)
+            }
           }
         }
       }
@@ -510,15 +562,7 @@ class EdithEarthWallpaperService : WallpaperService() {
       pingActive[slot] = true
     }
 
-    override fun doFrame(frameTimeNanos: Long) {
-      if (!visible || !fullyAwakeActive) return
-      val dt = if (lastFrameNanos == 0L) {
-        0.016f
-      } else {
-        ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-      }
-      lastFrameNanos = frameTimeNanos
-
+    private fun stepSimulation(dt: Float) {
       // Smooth gyroscope parallax offsets
       val lerp = (dt * 8f).coerceIn(0f, 1f)
       smoothTiltOffset += (targetTiltOffset - smoothTiltOffset) * lerp
@@ -542,11 +586,6 @@ class EdithEarthWallpaperService : WallpaperService() {
             pingProgress[i] = next
           }
         }
-      }
-
-      drawFrame(ambientStatic = false)
-      if (visible && fullyAwakeActive) {
-        Choreographer.getInstance().postFrameCallback(this)
       }
     }
 
@@ -583,20 +622,23 @@ class EdithEarthWallpaperService : WallpaperService() {
       )
     }
 
-    private fun drawFrame(ambientStatic: Boolean = false) {
-      val holder = surfaceHolder ?: return
-      if (surfaceWidth <= 0 || surfaceHeight <= 0) return
-      var canvas: Canvas? = null
-      try {
-        canvas = holder.lockHardwareCanvas()
-        if (canvas != null) {
-          renderEarth(canvas, ambientStatic = ambientStatic)
-        }
-      } catch (_: Throwable) {
-        // Ignore transient surface release during lock/unlock transitions
-      } finally {
-        if (canvas != null) {
-          runCatching { holder.unlockCanvasAndPost(canvas) }
+    private fun drawFrame() {
+      synchronized(surfaceLock) {
+        if (destroyed || !surfaceReady || !visible || !fullyAwakeActive) return
+        val holder = surfaceHolder ?: return
+        if (surfaceWidth <= 0 || surfaceHeight <= 0) return
+        var canvas: Canvas? = null
+        try {
+          canvas = holder.lockCanvas()
+          if (canvas != null) {
+            renderEarth(canvas)
+          }
+        } catch (_: Throwable) {
+          // Ignore transient surface release during lock/unlock transitions
+        } finally {
+          if (canvas != null) {
+            runCatching { holder.unlockCanvasAndPost(canvas) }
+          }
         }
       }
     }
@@ -640,16 +682,15 @@ class EdithEarthWallpaperService : WallpaperService() {
       return best
     }
 
-    private fun renderEarth(canvas: Canvas, ambientStatic: Boolean = false) {
+    private fun renderEarth(canvas: Canvas) {
       val w = canvas.width.toFloat()
       val h = canvas.height.toFloat()
       val (cx, cy, radius) = computeGlobeGeometry(w, h)
       val apexY = cy - radius
-      val alphaScale = if (ambientStatic) 0.58f else 1f
 
       // 1. Deep void background + atmospheric limb glow + planetary occluder core
       canvas.drawRect(0f, 0f, w, h, bgPaint)
-      glowPaint.alpha = (255f * alphaScale).toInt()
+      glowPaint.alpha = 255
       canvas.drawCircle(cx, cy, radius * 1.14f, glowPaint)
       canvas.drawCircle(cx, cy, radius * 0.995f, corePaint)
 
@@ -680,7 +721,7 @@ class EdithEarthWallpaperService : WallpaperService() {
           project(clat * sl, sin(lat), clat * cl, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
           if (projOut[2] > 0.02f && projOut[1] <= h + 40f) {
             if (prevOk) {
-              val a = ((34 + (projOut[2] * 62).toInt()).coerceIn(22, 108) * alphaScale).toInt()
+              val a = (34 + (projOut[2] * 62).toInt()).coerceIn(22, 108)
               graticulePaint.color = Color.argb(a, 100, 116, 139)
               canvas.drawLine(px, py, projOut[0], projOut[1], graticulePaint)
             }
@@ -707,7 +748,7 @@ class EdithEarthWallpaperService : WallpaperService() {
           project(clat * sin(lon), slat, clat * cos(lon), cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
           if (projOut[2] > 0.02f && projOut[1] <= h + 40f) {
             if (prevOk) {
-              val a = ((28 + (projOut[2] * 56).toInt()).coerceIn(20, 96) * alphaScale).toInt()
+              val a = (28 + (projOut[2] * 56).toInt()).coerceIn(20, 96)
               graticulePaint.color = Color.argb(a, 100, 116, 139)
               canvas.drawLine(px, py, projOut[0], projOut[1], graticulePaint)
             }
@@ -722,12 +763,10 @@ class EdithEarthWallpaperService : WallpaperService() {
 
       // 3. Continental landmass point cloud (monochrome silver; crimson exclusively on tap shockwave)
       var anyPingActive = false
-      if (!ambientStatic) {
-        for (p in 0 until maxPings) {
-          if (pingActive[p]) {
-            anyPingActive = true
-            break
-          }
+      for (p in 0 until maxPings) {
+        if (pingActive[p]) {
+          anyPingActive = true
+          break
         }
       }
       for (i in 0 until landCount) {
@@ -741,8 +780,8 @@ class EdithEarthWallpaperService : WallpaperService() {
         val sy = projOut[1]
         if (sy > h + 16f || sy < apexY - 24f) continue
 
-        val crimsonBoost = if (ambientStatic || !anyPingActive) 0f else pingBoostAt(lx, ly, lz)
-        val alpha = (((78f + pz * 135f + crimsonBoost * 85f).coerceIn(40f, 255f)) * alphaScale).toInt()
+        val crimsonBoost = if (!anyPingActive) 0f else pingBoostAt(lx, ly, lz)
+        val alpha = (78f + pz * 135f + crimsonBoost * 85f).coerceIn(40f, 255f).toInt()
         landPaint.color = if (crimsonBoost <= 0.02f) {
           Color.argb(alpha, 203, 213, 225)
         } else {
@@ -769,23 +808,23 @@ class EdithEarthWallpaperService : WallpaperService() {
         val hz = hubZ[i]
         project(hx, hy, hz, cosRot, sinRot, cosZ, sinZ, cosX, sinX, cx, cy, radius)
         if (projOut[2] > 0.08f && projOut[1] <= h + 20f && projOut[1] >= apexY - 20f) {
-          val hubActive = !ambientStatic && anyPingActive && pingBoostAt(hx, hy, hz) > 0.12f
+          val hubActive = anyPingActive && pingBoostAt(hx, hy, hz) > 0.12f
           if (hubActive) {
             pulsePaint.color = Color.argb(125, 224, 20, 50)
             canvas.drawCircle(projOut[0], projOut[1], 7.5f, pulsePaint)
             pulsePaint.color = Color.argb(250, 255, 77, 94)
             canvas.drawCircle(projOut[0], projOut[1], 2.8f, pulsePaint)
           } else {
-            pulsePaint.color = Color.argb((72 * alphaScale).toInt(), 203, 213, 225)
+            pulsePaint.color = Color.argb(72, 203, 213, 225)
             canvas.drawCircle(projOut[0], projOut[1], 6.5f, pulsePaint)
-            pulsePaint.color = Color.argb((235 * alphaScale).toInt(), 248, 250, 252)
+            pulsePaint.color = Color.argb(235, 248, 250, 252)
             canvas.drawCircle(projOut[0], projOut[1], 2.5f, pulsePaint)
           }
         }
       }
 
       // 5. Planetary rim (monochrome silver)
-      rimPaint.color = Color.argb((135 * alphaScale).toInt(), 203, 213, 225)
+      rimPaint.color = Color.argb(135, 203, 213, 225)
       canvas.drawCircle(cx, cy, radius, rimPaint)
     }
 
