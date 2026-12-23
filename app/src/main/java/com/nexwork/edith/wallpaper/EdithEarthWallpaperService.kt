@@ -43,12 +43,28 @@ import kotlin.math.tan
  * tilt, continent landmass clusters, and pure monochrome surface with Stark Crimson
  * (`#E01432` -> `#FF4D5E`) flaring exclusively on reactive tap shockwaves.
  */
+internal object WallpaperPowerGate {
+  fun shouldRender(
+    destroyed: Boolean,
+    visible: Boolean,
+    surfaceReady: Boolean,
+    isPreview: Boolean,
+    isInteractive: Boolean,
+    displayState: Int,
+  ): Boolean {
+    if (destroyed || !visible || !surfaceReady) return false
+    if (isPreview) return true
+    return isInteractive && displayState == Display.STATE_ON
+  }
+}
+
 class EdithEarthWallpaperService : WallpaperService() {
 
   override fun onCreateEngine(): Engine = NativeEarthEngine()
 
   private inner class NativeEarthEngine : Engine(), SensorEventListener {
     private val surfaceLock = Any()
+    private val sensorLock = Any()
     private var renderThread: HandlerThread? = null
     @Volatile private var renderHandler: Handler? = null
 
@@ -366,11 +382,15 @@ class EdithEarthWallpaperService : WallpaperService() {
     }
 
     private fun isFullyAwake(): Boolean {
-      if (destroyed || !visible || !surfaceReady) return false
-      if (isPreview) return true
-      if (powerManager?.isInteractive != true) return false
-      val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: return false
-      return state == Display.STATE_ON
+      val displayState = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
+      return WallpaperPowerGate.shouldRender(
+        destroyed = destroyed,
+        visible = visible,
+        surfaceReady = surfaceReady,
+        isPreview = isPreview,
+        isInteractive = powerManager?.isInteractive == true,
+        displayState = displayState,
+      )
     }
 
     private fun updatePowerMode() {
@@ -427,24 +447,28 @@ class EdithEarthWallpaperService : WallpaperService() {
     }
 
     private fun startSensors() {
-      if (sensorRegistered || destroyed) return
-      val h = renderHandler ?: return
-      val sm = sensorManager ?: return
-      val sensor = parallaxSensor
-        ?: (sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-          ?: sm.getDefaultSensor(Sensor.TYPE_GRAVITY)).also { parallaxSensor = it }
-        ?: return
-      hasSensorBaseline = false
-      targetTiltOffset = 0f
-      targetPitchOffset = 0f
-      targetYawOffset = 0f
-      sensorRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, h)
+      synchronized(sensorLock) {
+        if (sensorRegistered || destroyed) return
+        val h = renderHandler ?: return
+        val sm = sensorManager ?: return
+        val sensor = parallaxSensor
+          ?: (sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sm.getDefaultSensor(Sensor.TYPE_GRAVITY)).also { parallaxSensor = it }
+          ?: return
+        hasSensorBaseline = false
+        targetTiltOffset = 0f
+        targetPitchOffset = 0f
+        targetYawOffset = 0f
+        sensorRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, h)
+      }
     }
 
     private fun stopSensors() {
-      if (!sensorRegistered) return
-      sensorManager?.unregisterListener(this)
-      sensorRegistered = false
+      synchronized(sensorLock) {
+        if (!sensorRegistered) return
+        sensorManager?.unregisterListener(this)
+        sensorRegistered = false
+      }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -624,7 +648,11 @@ class EdithEarthWallpaperService : WallpaperService() {
 
     private fun drawFrame() {
       synchronized(surfaceLock) {
-        if (destroyed || !surfaceReady || !visible || !fullyAwakeActive) return
+        if (!fullyAwakeActive || !isFullyAwake()) {
+          fullyAwakeActive = false
+          stopSensors()
+          return
+        }
         val holder = surfaceHolder ?: return
         if (surfaceWidth <= 0 || surfaceHeight <= 0) return
         var canvas: Canvas? = null

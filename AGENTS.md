@@ -47,6 +47,7 @@ All UI/UX decisions, performance targets, and system integrations in this reposi
   - Run `./gradlew testDebugUnitTest assembleDebug` to verify compilation and unit tests after code changes.
   - **Standing OTA Rule**: Always push verified updates to `origin/main` and publish a new OTA release tag (`gh -R Jes-win-hac-ker/E.D.I.T.H release create v<versionName>+<versionCode> app/build/outputs/apk/debug/app-debug.apk ...`) automatically after completing and verifying an update.
   - **Strict Zero-Accessibility Invariant**: Never add `BIND_ACCESSIBILITY_SERVICE` to `AndroidManifest.xml` (causes UPI/payment app lockdowns on sideloaded APKs). All Jarvis UI hands run via `ShizukuControlService` (`uid 2000`) and direct intents, and OTA installs stamp `com.android.vending` as the installer package.
+  - **Strict Wake-From-Sleep & Wallpaper Isolation Invariant**: `EdithEarthWallpaperService` MUST run in `android:process=":wallpaper"`, render only via software `lockCanvas()` on a dedicated `HandlerThread` (never `lockHardwareCanvas()`, `VirtualDisplay`, `Presentation`, `WebView`, or `Looper.getMainLooper()`), perform zero draws/sensors when asleep/Dozing (`WallpaperPowerGate.shouldRender`), and `MainScreen`'s `packageReceiver` must never run `PackageManager` refreshes while paused/asleep. Enforced automatically by `WallpaperWakeInvariantTest`.
 
 ---
 
