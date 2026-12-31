@@ -66,12 +66,6 @@ private data class DockActionRequest(
 )
 
 @Serializable
-private data class DockAudioLevelResponse(
-  val level: Float = 0f,
-  val peak: Float = 0f,
-)
-
-@Serializable
 private data class DockDiscoveryResponse(
   val service: String = "",
   val host: String = "",
@@ -138,20 +132,6 @@ class DockBridgeClient(context: Context) {
       json.decodeFromString<DockWorkstationStatus>(body)
     }
   }.getOrNull()
-
-  suspend fun fetchAudioLevel(): Float? = withContext(Dispatchers.IO) {
-    runCatching {
-      val req = Request.Builder()
-        .url("${baseUrl()}/api/audio")
-        .get()
-        .build()
-      http.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) return@use null
-        val body = resp.body?.string() ?: return@use null
-        json.decodeFromString<DockAudioLevelResponse>(body).level.coerceIn(0f, 1f)
-      }
-    }.getOrNull()
-  }
 
   suspend fun sendAction(
     action: String,

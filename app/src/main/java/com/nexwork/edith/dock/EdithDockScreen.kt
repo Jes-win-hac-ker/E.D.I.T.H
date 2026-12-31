@@ -112,7 +112,6 @@ data class DockUiState(
   val touchUnlocked: Boolean = false,
   val manualDimOverride: Boolean? = null,
   val statusFeedback: String? = null,
-  val audioLevel: Float = 0f,
 )
 
 private val PIXEL_SHIFT_STEPS = listOf(
@@ -214,7 +213,6 @@ fun EdithDockScreen(
           ) {
             TsugumoriMediaHeroCard(
               workstation = state.workstation,
-              audioLevel = state.audioLevel,
               touchUnlocked = state.touchUnlocked,
               onAction = onAction,
               onSeek = onSeek,
@@ -251,7 +249,6 @@ fun EdithDockScreen(
           )
           TsugumoriMediaHeroCard(
             workstation = state.workstation,
-            audioLevel = state.audioLevel,
             touchUnlocked = state.touchUnlocked,
             onAction = onAction,
             onSeek = onSeek,
@@ -458,26 +455,12 @@ private fun DockLeftCompactColumn(
   }
 }
 
-private data class RulerGlyphSlot(
-  val ch: Char,
-  val energy: Float,
-  val isPeak: Boolean,
-)
-
-internal fun glyphForAudioEnergy(energy: Float): Pair<Char, Boolean> {
-  val ramp = "·:;=+x*#%@"
-  val clamped = energy.coerceIn(0f, 1f)
-  val idx = (clamped * (ramp.length - 1)).roundToInt().coerceIn(0, ramp.length - 1)
-  return ramp[idx] to (clamped > 0.65f)
-}
-
 /**
  * Hyprland Quickshell Tsugumori Player.qml Hero Card (without the TSUGUMORI header bar).
  */
 @Composable
 private fun TsugumoriMediaHeroCard(
   workstation: DockWorkstationStatus?,
-  audioLevel: Float,
   touchUnlocked: Boolean,
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
@@ -515,45 +498,11 @@ private fun TsugumoriMediaHeroCard(
   val canSeek = activeMedia != null && activeMedia.canSeek && lengthSecs > 0.0
   val maxLen = if (lengthSecs > 0.0) lengthSecs else Double.MAX_VALUE
   val trackKey = "${activeMedia?.title.orEmpty()}|${activeMedia?.artist.orEmpty()}"
-  val likelyAd = activeMedia != null && (
-    (lengthSecs in 1.0..60.0 && activeMedia.artist.isBlank() && activeMedia.album.isBlank()) ||
-      title.contains("advertisement", ignoreCase = true) ||
-      title.equals("Ad", ignoreCase = true) ||
-      title.contains("Video will play", ignoreCase = true)
-    )
   var anchorPosSecs by remember { mutableDoubleStateOf(serverPos.coerceIn(0.0, maxLen)) }
   var anchorNanos by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
   var lastTrackKey by remember { mutableStateOf("") }
   var displayPosSecs by remember { mutableDoubleStateOf(serverPos.coerceIn(0.0, maxLen)) }
   var isScrubbing by remember { mutableStateOf(false) }
-
-  // Music-reactive glyph trail stamped only as the slider crosses each ruler slot.
-  val trailSlots = remember(trackKey) { Array<RulerGlyphSlot?>(64) { null } }
-  var lastTrailSlot by remember(trackKey) { mutableIntStateOf(-1) }
-  val progressFrac = if (lengthSecs > 0.0) {
-    (displayPosSecs / lengthSecs).toFloat().coerceIn(0f, 1f)
-  } else {
-    0f
-  }
-  val currentTrailSlot = if (lengthSecs > 0.0) (progressFrac * 63f).toInt().coerceIn(0, 63) else -1
-
-  LaunchedEffect(currentTrailSlot, audioLevel, isPlaying, trackKey) {
-    if (currentTrailSlot < 0) return@LaunchedEffect
-    if (currentTrailSlot < lastTrailSlot) {
-      for (i in (currentTrailSlot + 1)..63) trailSlots[i] = null
-      lastTrailSlot = currentTrailSlot
-    }
-    if (isPlaying) {
-      val (ch, peak) = glyphForAudioEnergy(audioLevel)
-      val slot = RulerGlyphSlot(ch = ch, energy = audioLevel.coerceIn(0f, 1f), isPeak = peak)
-      val start = (lastTrailSlot + 1).coerceIn(0, currentTrailSlot)
-      for (i in start..currentTrailSlot) {
-        trailSlots[i] = slot
-      }
-      trailSlots[currentTrailSlot] = slot
-      lastTrailSlot = currentTrailSlot
-    }
-  }
 
   LaunchedEffect(serverPos, trackKey, isPlaying, maxLen) {
     if (isScrubbing) return@LaunchedEffect
@@ -764,35 +713,28 @@ private fun TsugumoriMediaHeroCard(
               // Transport Buttons
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 TsuTransportButton(
                   label = "PREV",
                   enabled = touchUnlocked && mediaAvailable,
                   primary = false,
                   onClick = { onAction("media_prev") },
-                  modifier = Modifier.weight(0.85f),
+                  modifier = Modifier.weight(1f),
                 )
                 TsuTransportButton(
                   label = if (isPlaying) "PAUSE" else "PLAY",
                   enabled = touchUnlocked && mediaAvailable,
-                  primary = !likelyAd,
+                  primary = true,
                   onClick = { onAction("media_play_pause") },
-                  modifier = Modifier.weight(1.2f),
+                  modifier = Modifier.weight(1.4f),
                 )
                 TsuTransportButton(
                   label = "NEXT",
                   enabled = touchUnlocked && mediaAvailable,
                   primary = false,
                   onClick = { onAction("media_next") },
-                  modifier = Modifier.weight(0.85f),
-                )
-                TsuTransportButton(
-                  label = "SKIP AD",
-                  enabled = touchUnlocked && mediaAvailable,
-                  primary = likelyAd,
-                  onClick = { onAction("skip_ad") },
-                  modifier = Modifier.weight(1.0f),
+                  modifier = Modifier.weight(1f),
                 )
               }
             }
@@ -832,44 +774,30 @@ private fun TsugumoriMediaHeroCard(
           )
         }
 
-        // 21-tick precision ruler + music-reactive trail glyphs behind slider head
-        Canvas(
+        // 21-tick precision ruler (Player.qml)
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp),
-        ) {
-          val ticks = 21
-          val sw = 1.5.dp.toPx()
-          for (i in 0 until ticks) {
-            val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
-            val major = i % 5 == 0
-            val h = if (major) 8.dp.toPx() else 4.dp.toPx()
-            val c = if (major) TsuTickMajor else TsuTickMinor
-            drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
-          }
-          if (currentTrailSlot >= 0) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-              typeface = Typeface.MONOSPACE
-              textAlign = Paint.Align.CENTER
-            }
-            val nc = drawContext.canvas.nativeCanvas
-            val slotW = size.width / 64f
-            for (i in 0..currentTrailSlot) {
-              val g = trailSlots[i] ?: continue
-              paint.textSize = (8.5.dp.toPx() + g.energy * 3.5.dp.toPx())
-              paint.color = when {
-                g.isPeak -> android.graphics.Color.rgb(0xCC, 0x15, 0x15)
-                g.energy > 0.28f -> android.graphics.Color.rgb(0xE8, 0xE8, 0xE8)
-                else -> android.graphics.Color.rgb(0x8F, 0x84, 0x7C)
+            .height(8.dp)
+            .drawBehind {
+              val ticks = 21
+              val sw = 1.5.dp.toPx()
+              for (i in 0 until ticks) {
+                val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
+                val major = i % 5 == 0
+                val h = if (major) 8.dp.toPx() else 4.dp.toPx()
+                val c = if (major) TsuTickMajor else TsuTickMinor
+                drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
               }
-              val cx = i * slotW + slotW * 0.5f
-              val cy = size.height - 9.dp.toPx() - g.energy * 3.5.dp.toPx()
-              nc.drawText(g.ch.toString(), cx, cy, paint)
-            }
-          }
-        }
+            },
+        )
 
         // Interactive seek bar (sub-pixel Canvas rendering for smooth 120Hz motion)
+        val progressFrac = if (lengthSecs > 0.0) {
+          (displayPosSecs / lengthSecs).toFloat().coerceIn(0f, 1f)
+        } else {
+          0f
+        }
         Box(
           modifier = Modifier
             .fillMaxWidth()
