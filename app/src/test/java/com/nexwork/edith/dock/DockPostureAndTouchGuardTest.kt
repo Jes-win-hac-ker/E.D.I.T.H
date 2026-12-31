@@ -132,4 +132,19 @@ class DockPostureAndTouchGuardTest {
     assertEquals("\u28FF".repeat(cols), fullTop)
     assertEquals("\u28FF".repeat(cols), fullBottom)
   }
+
+  @Test
+  fun glyphForAudioEnergy_mapsQuietAndPeakCorrectly() {
+    val (quietCh, quietPeak) = glyphForAudioEnergy(0f)
+    assertEquals('·', quietCh)
+    assertFalse(quietPeak)
+
+    val (midCh, midPeak) = glyphForAudioEnergy(0.5f)
+    assertEquals('x', midCh)
+    assertFalse(midPeak)
+
+    val (peakCh, isPeak) = glyphForAudioEnergy(1f)
+    assertEquals('@', peakCh)
+    assertTrue(isPeak)
+  }
 }

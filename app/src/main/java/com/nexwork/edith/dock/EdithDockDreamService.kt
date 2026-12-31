@@ -197,6 +197,23 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
       }
     }
 
+    // Poll live audio RMS level while music is playing (drives ruler trail glyphs).
+    scope.launch {
+      while (true) {
+        val playing = uiState.workstation?.media?.status == "Playing"
+        if (playing) {
+          val lvl = bridgeClient?.fetchAudioLevel() ?: 0f
+          uiState = uiState.copy(audioLevel = lvl)
+          delay(120L)
+        } else {
+          if (uiState.audioLevel != 0f) {
+            uiState = uiState.copy(audioLevel = 0f)
+          }
+          delay(600L)
+        }
+      }
+    }
+
     // Check touch guard auto-relock every 1s.
     scope.launch {
       while (true) {
