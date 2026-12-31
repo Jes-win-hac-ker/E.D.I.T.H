@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -362,10 +363,10 @@ private fun DockLeftCompactColumn(
         .background(muted.copy(alpha = 0.50f), RectangleShape),
     )
 
-    // 2. Bold Workstation Telemetry (pinned to bottom of left column)
+    // 2. Bold Workstation Telemetry (fills remaining left column equally)
     Column(
       modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       if (ws != null) {
         Row(
@@ -401,6 +402,7 @@ private fun DockLeftCompactColumn(
           value = "${ws.cpuPercent}%",
           history = ws.cpuHistory.ifEmpty { listOf(ws.cpuPercent) },
           fillColor = if (ws.cpuPercent > 85) LoqAlertRed else LoqBrightText,
+          modifier = Modifier.weight(1f),
         )
         val ramFrac = if (ws.ramUsedGb != null && ws.ramTotalGb != null && ws.ramTotalGb > 0.0) {
           (ws.ramUsedGb / ws.ramTotalGb).toFloat().coerceIn(0f, 1f)
@@ -418,6 +420,7 @@ private fun DockLeftCompactColumn(
           value = ramLabel,
           history = ws.ramHistory.ifEmpty { listOf(ramPct) },
           fillColor = if (ramPct > 85) LoqAlertRed else LoqBrightText,
+          modifier = Modifier.weight(1f),
         )
         val gpuPct = ws.gpuPercent ?: 0
         val gpuLabel = buildString {
@@ -432,6 +435,7 @@ private fun DockLeftCompactColumn(
           value = gpuLabel,
           history = ws.gpuHistory.ifEmpty { listOf(gpuPct) },
           fillColor = LoqCrimson,
+          modifier = Modifier.weight(1f),
         )
       } else {
         Text(
@@ -1318,8 +1322,8 @@ internal fun buildBrailleRow(
 }
 
 /**
- * Exact Hyprland Quickshell `LoqDashboard.qml` 2-row high-resolution Braille dot waveform
- * with dotted-leader header row (`CPU .......... 48%`).
+ * Exact Hyprland Quickshell `LoqDashboard.qml` multi-row high-resolution Braille dot waveform
+ * with dotted-leader header row (`CPU .......... 48%`). Expands vertically to fill available space.
  */
 @Composable
 private fun LoqBrailleGraphMetric(
@@ -1327,8 +1331,12 @@ private fun LoqBrailleGraphMetric(
   value: String,
   history: List<Int>,
   fillColor: Color,
+  modifier: Modifier = Modifier,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+  Column(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -1365,33 +1373,31 @@ private fun LoqBrailleGraphMetric(
     Box(
       modifier = Modifier
         .fillMaxWidth()
+        .weight(1f)
+        .heightIn(min = 32.dp)
         .background(Color(0xFF070709), RectangleShape)
         .border(0.6.dp, LoqFaintBracket.copy(alpha = 0.45f), RectangleShape)
         .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.CenterStart,
+      ) {
         val maxCols = ((maxWidth.value / 7.8f).toInt()).coerceIn(12, 36)
+        val rowCount = ((maxHeight.value / 13f).toInt()).coerceIn(2, 5)
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-          Text(
-            text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = 0, totalRows = 2),
-            color = fillColor,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            lineHeight = 13.sp,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-          )
-          Text(
-            text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = 1, totalRows = 2),
-            color = fillColor,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            lineHeight = 13.sp,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-          )
+          for (row in 0 until rowCount) {
+            Text(
+              text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = row, totalRows = rowCount),
+              color = fillColor,
+              fontFamily = FontFamily.Monospace,
+              fontSize = 13.sp,
+              lineHeight = 13.sp,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Clip,
+            )
+          }
         }
       }
     }
