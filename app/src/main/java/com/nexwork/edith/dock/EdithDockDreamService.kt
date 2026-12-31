@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import android.service.dreams.DreamService
+import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -255,6 +256,11 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
     }
     val lp = w.attributes
     lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    } else {
+      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
     w.attributes = lp
   }
 
