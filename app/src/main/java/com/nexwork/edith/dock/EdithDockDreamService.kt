@@ -179,7 +179,6 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
                 }
               }
             },
-            onExit = { finish() },
           )
         }
       }

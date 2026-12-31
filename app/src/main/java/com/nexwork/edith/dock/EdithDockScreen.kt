@@ -130,7 +130,6 @@ fun EdithDockScreen(
   onSeek: (Double) -> Unit,
   onSetVolume: (Int) -> Unit,
   onClipPush: () -> Unit,
-  onExit: () -> Unit,
 ) {
   val style = LocalLauncherStyle.current
   val accentText = style.accent
@@ -203,7 +202,6 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
-            onExit = onExit,
             modifier = Modifier
               .weight(0.38f)
               .fillMaxHeight(),
@@ -250,7 +248,6 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
-            onExit = onExit,
             modifier = Modifier.fillMaxWidth(),
           )
           TsugumoriMediaHeroCard(
@@ -300,7 +297,6 @@ private fun DockLeftCompactColumn(
   muted: Color,
   onLockTouch: () -> Unit,
   onToggleManualDim: () -> Unit,
-  onExit: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
@@ -336,16 +332,18 @@ private fun DockLeftCompactColumn(
             color = TextPureWhite,
             fontFamily = style.fontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 62.sp,
-            lineHeight = 58.sp,
+            fontSize = 76.sp,
+            lineHeight = 70.sp,
+            maxLines = 1,
+            softWrap = false,
           )
           Text(
             text = secStr,
             color = accentText,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            modifier = Modifier.padding(bottom = 7.dp),
+            fontSize = 22.sp,
+            modifier = Modifier.padding(bottom = 8.dp),
           )
         }
         Column(
@@ -358,6 +356,7 @@ private fun DockLeftCompactColumn(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
+            onClick = if (state.touchUnlocked) onToggleManualDim else null,
           )
           CompactBadge(
             text = guardTag,
@@ -365,6 +364,7 @@ private fun DockLeftCompactColumn(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
+            onClick = if (state.touchUnlocked) onLockTouch else null,
           )
         }
       }
@@ -378,7 +378,7 @@ private fun DockLeftCompactColumn(
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 14.sp,
+          fontSize = 15.sp,
           letterSpacing = 1.0.sp,
         )
         Text(
@@ -386,7 +386,7 @@ private fun DockLeftCompactColumn(
           color = accentText,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
+          fontSize = 14.sp,
         )
       }
     }
@@ -399,10 +399,10 @@ private fun DockLeftCompactColumn(
         .background(muted.copy(alpha = 0.50f), RectangleShape),
     )
 
-    // 2. Bold Workstation Telemetry
+    // 2. Bold Workstation Telemetry (pinned to bottom of left column)
     Column(
       modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
     ) {
       if (ws != null) {
         Row(
@@ -424,11 +424,13 @@ private fun DockLeftCompactColumn(
             "KDE LINK"
           }
           Text(
-            text = powerStr,
+            text = state.statusFeedback ?: powerStr,
             color = TextSilver,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
         LoqBrailleGraphMetric(
@@ -484,61 +486,6 @@ private fun DockLeftCompactColumn(
           fontSize = 12.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
-
-    // 3. Feedback / Unread + Compact Dock Controls Row
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-      if (ws != null) {
-        Text(
-          text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD",
-          color = TextSilver,
-          fontFamily = style.telemetryFontFamily,
-          fontWeight = FontWeight.Medium,
-          fontSize = 11.sp,
-          letterSpacing = 0.7.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-      ) {
-        val dimLabel = when (state.manualDimOverride) {
-          true -> "AUTO"
-          false -> "DIM"
-          null -> if (state.posture == DockPosture.FLAT) "BRT" else "DIM"
-        }
-        DockChip(
-          label = dimLabel,
-          enabled = state.touchUnlocked,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = onToggleManualDim,
-          modifier = Modifier.weight(1f),
-        )
-        if (state.touchUnlocked) {
-          DockChip(
-            label = "ARM",
-            enabled = true,
-            accentText = accentText,
-            accentGraphic = accentGraphic,
-            muted = muted,
-            onClick = onLockTouch,
-            modifier = Modifier.weight(1f),
-          )
-        }
-        DockChip(
-          label = "EXIT",
-          enabled = state.touchUnlocked,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = onExit,
-          modifier = Modifier.weight(1f),
         )
       }
     }
@@ -1362,12 +1309,15 @@ private fun CompactBadge(
   accentText: Color,
   accentGraphic: Color,
   muted: Color,
+  onClick: (() -> Unit)? = null,
 ) {
   val style = LocalLauncherStyle.current
+  val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
   Box(
     modifier = Modifier
       .background(Color(0xD9050508), RectangleShape)
       .border(0.9.dp, if (active) accentGraphic else muted.copy(alpha = 0.6f), RectangleShape)
+      .then(clickMod)
       .padding(horizontal = 6.dp, vertical = 3.dp),
   ) {
     Text(
@@ -1496,41 +1446,6 @@ private fun LoqBrailleGraphMetric(
         }
       }
     }
-  }
-}
-
-@Composable
-private fun DockChip(
-  label: String,
-  enabled: Boolean,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val style = LocalLauncherStyle.current
-  Box(
-    modifier = modifier
-      .height(40.dp)
-      .background(if (enabled) Color(0xE60A0D12) else Color(0x99050505), RectangleShape)
-      .border(
-        width = 0.9.dp,
-        color = if (enabled) accentGraphic.copy(alpha = 0.9f) else muted.copy(alpha = 0.45f),
-        shape = RectangleShape,
-      )
-      .clickable(enabled = enabled, onClick = onClick),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text = label,
-      color = if (enabled) accentText else TextSilver.copy(alpha = 0.50f),
-      fontFamily = style.telemetryFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 12.sp,
-      letterSpacing = 0.6.sp,
-      maxLines = 1,
-    )
   }
 }
 
