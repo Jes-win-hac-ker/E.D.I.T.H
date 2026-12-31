@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -87,6 +88,9 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
     val w = window
     if (w != null) {
+      val lp = w.attributes
+      lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+      w.attributes = lp
       WindowCompat.setDecorFitsSystemWindows(w, false)
       WindowInsetsControllerCompat(w, w.decorView).apply {
         hide(WindowInsetsCompat.Type.systemBars())
