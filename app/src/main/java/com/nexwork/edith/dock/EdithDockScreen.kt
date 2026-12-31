@@ -173,13 +173,13 @@ fun EdithDockScreen(
         .fillMaxSize()
         .displayCutoutPadding()
         .offset { IntOffset(shiftX.dp.roundToPx(), shiftY.dp.roundToPx()) }
-        .padding(horizontal = 14.dp, vertical = 12.dp)
+        .padding(horizontal = 8.dp, vertical = 6.dp)
         .alpha(contentAlpha),
     ) {
       if (isLandscape) {
         Row(
           modifier = Modifier.fillMaxSize(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DockLeftCompactColumn(
             timeStr = timeStr,
@@ -195,7 +195,7 @@ fun EdithDockScreen(
             onClipPush = onClipPush,
             onExit = onExit,
             modifier = Modifier
-              .weight(0.37f)
+              .weight(0.38f)
               .fillMaxHeight(),
           )
           TsugumoriMediaHeroCard(
@@ -204,14 +204,14 @@ fun EdithDockScreen(
             onAction = onAction,
             onSeek = onSeek,
             modifier = Modifier
-              .weight(0.63f)
+              .weight(0.62f)
               .fillMaxHeight(),
           )
         }
       } else {
         Column(
           modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DockLeftCompactColumn(
             timeStr = timeStr,
@@ -286,37 +286,41 @@ private fun DockLeftCompactColumn(
   Column(
     modifier = modifier
       .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
-      .padding(12.dp),
-    verticalArrangement = Arrangement.SpaceBetween,
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    // 1. Compact Clock + Date
-    Column {
+    // 1. Bold Desk-Readable Clock + Date
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
           verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
             text = timeStr,
             color = TextPureWhite,
             fontFamily = style.fontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 44.sp,
-            lineHeight = 44.sp,
+            fontSize = 62.sp,
+            lineHeight = 58.sp,
           )
           Text(
             text = secStr,
             color = accentText,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 15.sp,
-            modifier = Modifier.padding(bottom = 6.dp),
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            modifier = Modifier.padding(bottom = 7.dp),
           )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
           CompactBadge(
             text = postureTag,
             active = state.posture == DockPosture.UPRIGHT && state.manualDimOverride != true,
@@ -333,7 +337,6 @@ private fun DockLeftCompactColumn(
           )
         }
       }
-      Spacer(modifier = Modifier.height(2.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -343,14 +346,16 @@ private fun DockLeftCompactColumn(
           text = dateStr,
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 10.5.sp,
-          letterSpacing = 1.1.sp,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp,
+          letterSpacing = 1.0.sp,
         )
         Text(
           text = "$chargeShort ${state.phoneBatteryPercent}%  ${if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"}",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 9.5.sp,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
         )
       }
     }
@@ -360,11 +365,14 @@ private fun DockLeftCompactColumn(
       modifier = Modifier
         .fillMaxWidth()
         .height(1.dp)
-        .background(muted.copy(alpha = 0.45f), RectangleShape),
+        .background(muted.copy(alpha = 0.50f), RectangleShape),
     )
 
-    // 2. Compact Workstation Telemetry
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    // 2. Bold Workstation Telemetry
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
       if (ws != null) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -374,7 +382,8 @@ private fun DockLeftCompactColumn(
             text = "ARCH // ${ws.hostname.uppercase(Locale.getDefault())}",
             color = accentText,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
             letterSpacing = 0.8.sp,
           )
           val volStr = if (ws.volumePercent != null) {
@@ -386,7 +395,8 @@ private fun DockLeftCompactColumn(
             text = volStr,
             color = TextSilver,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
           )
         }
         CompactBarMetric(
@@ -436,28 +446,30 @@ private fun DockLeftCompactColumn(
           text = "STANDALONE MODE",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 9.5.sp,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
           letterSpacing = 0.9.sp,
         )
         Text(
           text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD NOTIF",
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 9.sp,
+          fontSize = 12.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
       }
     }
 
-    // 3. Feedback / Unread + 2-Row Compact Chips
+    // 3. Feedback / Unread + 2-Row Large Action Chips
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
       if (ws != null) {
         Text(
           text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD",
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 8.5.sp,
+          fontWeight = FontWeight.Medium,
+          fontSize = 11.sp,
           letterSpacing = 0.7.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -568,39 +580,39 @@ private fun TsugumoriMediaHeroCard(
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
-  val media = workstation?.media
-  val mediaAvailable = workstation != null && media != null && media.status != "Stopped"
-  val isPlaying = mediaAvailable && media?.status == "Playing"
-  val title = if (mediaAvailable && !media?.title.isNullOrBlank()) media!!.title else "NO MEDIA"
-  val artist = if (mediaAvailable) {
-    media?.artist?.takeIf { it.isNotBlank() } ?: "UNKNOWN ARTIST"
+  val activeMedia = workstation?.media?.takeIf { it.status != "Stopped" }
+  val mediaAvailable = activeMedia != null
+  val isPlaying = activeMedia?.status == "Playing"
+  val title = activeMedia?.title?.takeIf { it.isNotBlank() } ?: "NO MEDIA"
+  val artist = if (activeMedia != null) {
+    activeMedia.artist.takeIf { it.isNotBlank() } ?: "UNKNOWN ARTIST"
   } else {
     ""
   }
   val album = when {
-    !mediaAvailable -> "NO MEDIA SOURCE"
-    !media?.album.isNullOrBlank() -> media!!.album
+    activeMedia == null -> "NO MEDIA SOURCE"
+    activeMedia.album.isNotBlank() -> activeMedia.album
     else -> "MPRIS SOURCE"
   }
-  val trackNumText = if (mediaAvailable && (media?.trackNumber ?: 0) > 0) {
-    String.format(Locale.US, "%02d", media!!.trackNumber)
+  val trackNumText = if (activeMedia != null && activeMedia.trackNumber > 0) {
+    String.format(Locale.US, "%02d", activeMedia.trackNumber)
   } else {
     "--"
   }
   val statusText = when {
-    !mediaAvailable -> "IDLE"
+    activeMedia == null -> "IDLE"
     isPlaying -> "PLAYING"
     else -> "PAUSED"
   }
 
   // Smooth 1-second local elapsed time interpolation synced to bridge polls.
-  val serverPos = media?.positionSecs ?: 0.0
-  val lengthSecs = media?.lengthSecs ?: 0.0
-  val canSeek = mediaAvailable && (media?.canSeek == true) && lengthSecs > 0.0
+  val serverPos = activeMedia?.positionSecs ?: 0.0
+  val lengthSecs = activeMedia?.lengthSecs ?: 0.0
+  val canSeek = activeMedia != null && activeMedia.canSeek && lengthSecs > 0.0
   var displayPosSecs by remember { mutableDoubleStateOf(serverPos) }
   var isScrubbing by remember { mutableStateOf(false) }
 
-  LaunchedEffect(serverPos, media?.title, isPlaying) {
+  LaunchedEffect(serverPos, activeMedia?.title, isPlaying) {
     if (!isScrubbing) {
       displayPosSecs = serverPos.coerceIn(0.0, if (lengthSecs > 0.0) lengthSecs else Double.MAX_VALUE)
     }
@@ -637,10 +649,10 @@ private fun TsugumoriMediaHeroCard(
           .fillMaxWidth()
           .weight(1f),
       ) {
-        // Left artwork/glyph matrix area (~34%)
+        // Left artwork/glyph matrix area (~36%)
         Box(
           modifier = Modifier
-            .weight(0.34f)
+            .weight(0.36f)
             .fillMaxHeight()
             .drawBehind {
               drawLine(
@@ -650,7 +662,7 @@ private fun TsugumoriMediaHeroCard(
                 strokeWidth = 1.dp.toPx(),
               )
             }
-            .padding(10.dp),
+            .padding(6.dp),
           contentAlignment = Alignment.Center,
         ) {
           Box(
@@ -660,13 +672,13 @@ private fun TsugumoriMediaHeroCard(
               .drawBehind {
                 // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
                 val len = 15.dp.toPx()
-                val sw = 1.dp.toPx()
+                val sw = 1.2.dp.toPx()
                 drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
                 drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
                 drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
                 drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
               }
-              .padding(6.dp),
+              .padding(4.dp),
           ) {
             TsugumoriGlyphMatrix(
               title = title,
@@ -677,10 +689,10 @@ private fun TsugumoriMediaHeroCard(
           }
         }
 
-        // Right metadata + transport area (~66%) with faint 24dp #cc1515 grid
+        // Right metadata + transport area (~64%) with faint 24dp #cc1515 grid
         Box(
           modifier = Modifier
-            .weight(0.66f)
+            .weight(0.64f)
             .fillMaxHeight()
             .clipToBounds()
             .drawBehind {
@@ -697,11 +709,11 @@ private fun TsugumoriMediaHeroCard(
                 y += step
               }
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
           Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             // 01 //  ...  ■ PLAYING
             Row(
@@ -713,7 +725,8 @@ private fun TsugumoriMediaHeroCard(
                 text = "$trackNumText //",
                 color = TsuTrackNum,
                 fontFamily = style.telemetryFontFamily,
-                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
                 letterSpacing = 1.0.sp,
               )
               Row(
@@ -722,28 +735,32 @@ private fun TsugumoriMediaHeroCard(
               ) {
                 Box(
                   modifier = Modifier
-                    .size(5.dp)
+                    .size(7.dp)
                     .background(if (isPlaying) TsuAccent else TsuPipIdle, RectangleShape),
                 )
                 Text(
                   text = statusText,
                   color = TsuMuted,
                   fontFamily = style.telemetryFontFamily,
-                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.sp,
                   letterSpacing = 1.0.sp,
                 )
               }
             }
 
             // Track Title + Artist
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+            ) {
               Text(
                 text = title,
                 color = TsuFg,
                 fontFamily = style.fontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 24.sp,
-                lineHeight = 28.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.sp,
+                lineHeight = 35.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -752,7 +769,8 @@ private fun TsugumoriMediaHeroCard(
                   text = artist,
                   color = TsuArtist,
                   fontFamily = style.fontFamily,
-                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.Medium,
+                  fontSize = 17.sp,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -760,7 +778,7 @@ private fun TsugumoriMediaHeroCard(
             }
 
             // Album Row
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -770,20 +788,21 @@ private fun TsugumoriMediaHeroCard(
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
                   text = "ALBUM",
                   color = TsuLabel,
                   fontFamily = style.telemetryFontFamily,
-                  fontSize = 10.sp,
-                  letterSpacing = 1.4.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                  letterSpacing = 1.3.sp,
                 )
                 Text(
                   text = album,
                   color = TsuArtist,
                   fontFamily = style.telemetryFontFamily,
-                  fontSize = 10.5.sp,
+                  fontSize = 13.5.sp,
                   letterSpacing = 0.5.sp,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -829,7 +848,7 @@ private fun TsugumoriMediaHeroCard(
           .drawBehind {
             drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
           }
-          .padding(horizontal = 16.dp, vertical = 9.dp),
+          .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
         Row(
@@ -841,13 +860,15 @@ private fun TsugumoriMediaHeroCard(
             text = fmtMediaTime(displayPosSecs),
             color = TsuFg,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
           )
           Text(
             text = "TOTAL // ${if (lengthSecs > 0.0) fmtMediaTime(lengthSecs) else "--:--"}",
             color = TsuMuted,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.5.sp,
             letterSpacing = 0.8.sp,
           )
         }
@@ -856,14 +877,14 @@ private fun TsugumoriMediaHeroCard(
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(6.dp)
+            .height(9.dp)
             .drawBehind {
               val ticks = 21
-              val sw = 1.dp.toPx()
+              val sw = 1.5.dp.toPx()
               for (i in 0 until ticks) {
                 val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
                 val major = i % 5 == 0
-                val h = if (major) 6.dp.toPx() else 3.dp.toPx()
+                val h = if (major) 9.dp.toPx() else 5.dp.toPx()
                 val c = if (major) TsuTickMajor else TsuTickMinor
                 drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
               }
@@ -879,7 +900,7 @@ private fun TsugumoriMediaHeroCard(
         BoxWithConstraints(
           modifier = Modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(28.dp)
             .pointerInput(touchUnlocked, canSeek, lengthSecs) {
               if (!touchUnlocked || !canSeek) return@pointerInput
               detectTapGestures { offset ->
@@ -915,7 +936,7 @@ private fun TsugumoriMediaHeroCard(
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(2.dp)
+              .height(4.dp)
               .background(TsuSeekTrack, RectangleShape),
           ) {
             Box(
@@ -925,12 +946,12 @@ private fun TsugumoriMediaHeroCard(
                 .background(TsuAccent, RectangleShape),
             )
           }
-          val handleOffset = (maxW - 5.dp) * progressFrac
+          val handleOffset = (maxW - 7.dp) * progressFrac
           Box(
             modifier = Modifier
               .offset(x = handleOffset)
-              .width(5.dp)
-              .height(15.dp)
+              .width(7.dp)
+              .height(20.dp)
               .background(if (canSeek) TsuFg else Color(0xFF665B55), RectangleShape),
           )
         }
@@ -1091,7 +1112,7 @@ private fun TsuTransportButton(
   }
   Box(
     modifier = modifier
-      .height(38.dp)
+      .height(48.dp)
       .background(bg, RectangleShape)
       .border(1.dp, borderColor, RectangleShape)
       .clickable(enabled = enabled, onClick = onClick),
@@ -1101,7 +1122,8 @@ private fun TsuTransportButton(
       text = label,
       color = textColor,
       fontFamily = style.telemetryFontFamily,
-      fontSize = 10.5.sp,
+      fontWeight = FontWeight.Bold,
+      fontSize = 14.sp,
       letterSpacing = 1.2.sp,
       maxLines = 1,
     )
@@ -1120,15 +1142,16 @@ private fun CompactBadge(
   Box(
     modifier = Modifier
       .background(Color(0xD9050508), RectangleShape)
-      .border(0.8.dp, if (active) accentGraphic else muted.copy(alpha = 0.55f), RectangleShape)
-      .padding(horizontal = 5.dp, vertical = 2.dp),
+      .border(0.9.dp, if (active) accentGraphic else muted.copy(alpha = 0.6f), RectangleShape)
+      .padding(horizontal = 6.dp, vertical = 3.dp),
   ) {
     Text(
       text = text,
       color = if (active) accentText else TextSilver,
       fontFamily = style.telemetryFontFamily,
-      fontSize = 7.5.sp,
-      letterSpacing = 0.6.sp,
+      fontWeight = FontWeight.Bold,
+      fontSize = 10.sp,
+      letterSpacing = 0.7.sp,
       maxLines = 1,
     )
   }
@@ -1144,7 +1167,7 @@ private fun CompactBarMetric(
   muted: Color,
 ) {
   val style = LocalLauncherStyle.current
-  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1153,22 +1176,24 @@ private fun CompactBarMetric(
         text = label,
         color = accentText,
         fontFamily = style.telemetryFontFamily,
-        fontSize = 8.5.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.5.sp,
         letterSpacing = 0.7.sp,
       )
       Text(
         text = value,
         color = TextPureWhite,
         fontFamily = style.telemetryFontFamily,
-        fontSize = 8.5.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.5.sp,
         maxLines = 1,
       )
     }
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(4.dp)
-        .background(muted.copy(alpha = 0.25f), RectangleShape),
+        .height(7.dp)
+        .background(muted.copy(alpha = 0.28f), RectangleShape),
     ) {
       Box(
         modifier = Modifier
@@ -1193,11 +1218,11 @@ private fun DockChip(
   val style = LocalLauncherStyle.current
   Box(
     modifier = modifier
-      .height(30.dp)
+      .height(40.dp)
       .background(if (enabled) Color(0xE60A0D12) else Color(0x99050505), RectangleShape)
       .border(
-        width = 0.8.dp,
-        color = if (enabled) accentGraphic.copy(alpha = 0.85f) else muted.copy(alpha = 0.4f),
+        width = 0.9.dp,
+        color = if (enabled) accentGraphic.copy(alpha = 0.9f) else muted.copy(alpha = 0.45f),
         shape = RectangleShape,
       )
       .clickable(enabled = enabled, onClick = onClick),
@@ -1205,9 +1230,10 @@ private fun DockChip(
   ) {
     Text(
       text = label,
-      color = if (enabled) accentText else TextSilver.copy(alpha = 0.45f),
+      color = if (enabled) accentText else TextSilver.copy(alpha = 0.50f),
       fontFamily = style.telemetryFontFamily,
-      fontSize = 8.5.sp,
+      fontWeight = FontWeight.Bold,
+      fontSize = 12.sp,
       letterSpacing = 0.6.sp,
       maxLines = 1,
     )
