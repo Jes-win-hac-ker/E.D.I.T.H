@@ -1,0 +1,169 @@
+package com.nexwork.edith.dock
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class DockMediaInfo(
+  val status: String = "Stopped",
+  val title: String = "",
+  val artist: String = "",
+)
+
+@Serializable
+data class DockRunCommand(
+  val key: String = "",
+  val name: String = "",
+)
+
+@Serializable
+data class DockWorkstationStatus(
+  val hostname: String = "",
+  val timestampMs: Long = 0L,
+  val kdeConnected: Boolean = false,
+  val kdeDeviceName: String = "",
+  val cpuPercent: Int = 0,
+  val ramUsedGb: Double? = null,
+  val ramTotalGb: Double? = null,
+  val gpuPercent: Int? = null,
+  val gpuTempC: Int? = null,
+  val vramUsedGb: Double? = null,
+  val vramTotalGb: Double? = null,
+  val batteryPercent: Int? = null,
+  val acOnline: Boolean? = null,
+  val volumePercent: Int? = null,
+  val volumeMuted: Boolean = false,
+  val media: DockMediaInfo = DockMediaInfo(),
+  val runCommands: List<DockRunCommand> = emptyList(),
+)
+
+@Serializable
+private data class DockActionRequest(
+  val action: String,
+  val text: String? = null,
+)
+
+@Serializable
+private data class DockDiscoveryResponse(
+  val service: String = "",
+  val host: String = "",
+  val port: Int = 17190,
+  val hostname: String = "",
+)
+
+/**
+ * Lightweight LAN HTTP + UDP-discovery client for `edith-dock-bridge`.
+ * Uses short timeouts so away-from-home Standalone Mode degrades cleanly without blocking.
+ */
+class DockBridgeClient(context: Context) {
+  private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val json = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    encodeDefaults = true
+  }
+  private val http = OkHttpClient.Builder()
+    .connectTimeout(1800L, TimeUnit.MILLISECONDS)
+    .readTimeout(1800L, TimeUnit.MILLISECONDS)
+    .writeTimeout(1800L, TimeUnit.MILLISECONDS)
+    .build()
+
+  private var lastDiscoveryAttemptMs: Long = 0L
+
+  private fun cachedHost(): String = prefs.getString(KEY_HOST, DEFAULT_HOST) ?: DEFAULT_HOST
+  private fun cachedPort(): Int = prefs.getInt(KEY_PORT, DEFAULT_PORT)
+
+  private fun saveEndpoint(host: String, port: Int) {
+    prefs.edit()
+      .putString(KEY_HOST, host)
+      .putInt(KEY_PORT, port)
+      .apply()
+  }
+
+  private fun baseUrl(): String = "http://${cachedHost()}:${cachedPort()}"
+
+  suspend fun fetchStatus(): DockWorkstationStatus? = withContext(Dispatchers.IO) {
+    val first = tryFetch(baseUrl())
+    if (first != null) return@withContext first
+
+    val now = System.currentTimeMillis()
+    if (now - lastDiscoveryAttemptMs < DISCOVERY_COOLDOWN_MS) {
+      return@withContext null
+    }
+    lastDiscoveryAttemptMs = now
+    val discovered = discoverBridge() ?: return@withContext null
+    if (discovered.host.isNotBlank() && discovered.port in 1..65535) {
+      saveEndpoint(discovered.host, discovered.port)
+      return@withContext tryFetch("http://${discovered.host}:${discovered.port}")
+    }
+    null
+  }
+
+  private fun tryFetch(rootUrl: String): DockWorkstationStatus? = runCatching {
+    val req = Request.Builder()
+      .url("$rootUrl/api/status")
+      .get()
+      .build()
+    http.newCall(req).execute().use { resp ->
+      if (!resp.isSuccessful) return@use null
+      val body = resp.body?.string() ?: return@use null
+      json.decodeFromString<DockWorkstationStatus>(body)
+    }
+  }.getOrNull()
+
+  suspend fun sendAction(action: String, text: String? = null): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+      val payload = json.encodeToString(DockActionRequest(action = action, text = text))
+      val req = Request.Builder()
+        .url("${baseUrl()}/api/action")
+        .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+        .build()
+      http.newCall(req).execute().use { resp -> resp.isSuccessful }
+    }.getOrDefault(false)
+  }
+
+  private fun discoverBridge(): DockDiscoveryResponse? = runCatching {
+    DatagramSocket().use { socket ->
+      socket.broadcast = true
+      socket.soTimeout = 1200
+      val msg = DISCOVERY_PAYLOAD.toByteArray(Charsets.US_ASCII)
+      val packet = DatagramPacket(
+        msg,
+        msg.size,
+        InetAddress.getByName("255.255.255.255"),
+        UDP_DISCOVERY_PORT,
+      )
+      socket.send(packet)
+      val buf = ByteArray(1024)
+      val reply = DatagramPacket(buf, buf.size)
+      socket.receive(reply)
+      val raw = String(reply.data, 0, reply.length, Charsets.UTF_8)
+      val parsed = json.decodeFromString<DockDiscoveryResponse>(raw)
+      if (parsed.service == "edith-dock-bridge") parsed else null
+    }
+  }.getOrNull()
+
+  companion object {
+    private const val PREFS_NAME = "edith_dock_prefs"
+    private const val KEY_HOST = "bridge_host"
+    private const val KEY_PORT = "bridge_port"
+    private const val DEFAULT_HOST = "192.168.220.51"
+    private const val DEFAULT_PORT = 17190
+    private const val UDP_DISCOVERY_PORT = 17191
+    private const val DISCOVERY_PAYLOAD = "EDITH_DOCK_DISCOVER"
+    private const val DISCOVERY_COOLDOWN_MS = 10_000L
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+  }
+}
