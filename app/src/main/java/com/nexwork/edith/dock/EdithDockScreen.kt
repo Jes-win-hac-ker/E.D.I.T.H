@@ -3,6 +3,7 @@ package com.nexwork.edith.dock
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -38,12 +39,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -489,24 +492,35 @@ private fun TsugumoriMediaHeroCard(
     else -> "PAUSED"
   }
 
-  // Smooth 1-second local elapsed time interpolation synced to bridge polls.
+  // Smooth vsync-synced sub-pixel elapsed time interpolation with drift-tolerant poll anchoring.
   val serverPos = activeMedia?.positionSecs ?: 0.0
   val lengthSecs = activeMedia?.lengthSecs ?: 0.0
   val canSeek = activeMedia != null && activeMedia.canSeek && lengthSecs > 0.0
-  var displayPosSecs by remember { mutableDoubleStateOf(serverPos) }
+  val maxLen = if (lengthSecs > 0.0) lengthSecs else Double.MAX_VALUE
+  val trackKey = "${activeMedia?.title.orEmpty()}|${activeMedia?.artist.orEmpty()}"
+  var anchorPosSecs by remember { mutableDoubleStateOf(serverPos.coerceIn(0.0, maxLen)) }
+  var anchorNanos by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
+  var lastTrackKey by remember { mutableStateOf("") }
+  var displayPosSecs by remember { mutableDoubleStateOf(serverPos.coerceIn(0.0, maxLen)) }
   var isScrubbing by remember { mutableStateOf(false) }
 
-  LaunchedEffect(serverPos, activeMedia?.title, isPlaying) {
-    if (!isScrubbing) {
-      displayPosSecs = serverPos.coerceIn(0.0, if (lengthSecs > 0.0) lengthSecs else Double.MAX_VALUE)
+  LaunchedEffect(serverPos, trackKey, isPlaying, maxLen) {
+    if (isScrubbing) return@LaunchedEffect
+    val clamped = serverPos.coerceIn(0.0, maxLen)
+    if (trackKey != lastTrackKey || !isPlaying || abs(clamped - displayPosSecs) > 1.5) {
+      anchorPosSecs = clamped
+      anchorNanos = SystemClock.elapsedRealtimeNanos()
+      displayPosSecs = clamped
     }
+    lastTrackKey = trackKey
   }
-  LaunchedEffect(isPlaying, lengthSecs) {
+  LaunchedEffect(isPlaying, maxLen) {
     while (isPlaying) {
-      delay(1_000L)
-      if (!isScrubbing) {
-        val next = displayPosSecs + 1.0
-        displayPosSecs = if (lengthSecs > 0.0) next.coerceAtMost(lengthSecs) else next
+      withFrameNanos {
+        if (!isScrubbing) {
+          val elapsedSecs = (SystemClock.elapsedRealtimeNanos() - anchorNanos) / 1_000_000_000.0
+          displayPosSecs = (anchorPosSecs + elapsedSecs).coerceIn(0.0, maxLen)
+        }
       }
     }
   }
@@ -778,13 +792,13 @@ private fun TsugumoriMediaHeroCard(
             },
         )
 
-        // Interactive seek bar
+        // Interactive seek bar (sub-pixel Canvas rendering for smooth 120Hz motion)
         val progressFrac = if (lengthSecs > 0.0) {
           (displayPosSecs / lengthSecs).toFloat().coerceIn(0f, 1f)
         } else {
           0f
         }
-        BoxWithConstraints(
+        Box(
           modifier = Modifier
             .fillMaxWidth()
             .height(22.dp)
@@ -793,6 +807,8 @@ private fun TsugumoriMediaHeroCard(
               detectTapGestures { offset ->
                 val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val target = frac.toDouble() * lengthSecs
+                anchorPosSecs = target
+                anchorNanos = SystemClock.elapsedRealtimeNanos()
                 displayPosSecs = target
                 onSeek(target)
               }
@@ -807,7 +823,10 @@ private fun TsugumoriMediaHeroCard(
                 },
                 onDragEnd = {
                   isScrubbing = false
-                  onSeek(displayPosSecs)
+                  val target = displayPosSecs.coerceIn(0.0, maxLen)
+                  anchorPosSecs = target
+                  anchorNanos = SystemClock.elapsedRealtimeNanos()
+                  onSeek(target)
                 },
                 onDragCancel = { isScrubbing = false },
                 onHorizontalDrag = { change, _ ->
@@ -817,30 +836,30 @@ private fun TsugumoriMediaHeroCard(
                 },
               )
             },
-          contentAlignment = Alignment.CenterStart,
         ) {
-          val maxW = maxWidth
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(4.dp)
-              .background(TsuSeekTrack, RectangleShape),
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth(progressFrac)
-                .fillMaxHeight()
-                .background(TsuAccent, RectangleShape),
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val trackH = 4.dp.toPx()
+            val handleW = 6.dp.toPx()
+            val handleH = 16.dp.toPx()
+            val centerY = size.height * 0.5f
+            val trackTop = centerY - trackH * 0.5f
+            drawRect(
+              color = TsuSeekTrack,
+              topLeft = Offset(0f, trackTop),
+              size = Size(size.width, trackH),
+            )
+            drawRect(
+              color = TsuAccent,
+              topLeft = Offset(0f, trackTop),
+              size = Size(size.width * progressFrac, trackH),
+            )
+            val handleX = (size.width - handleW) * progressFrac
+            drawRect(
+              color = if (canSeek) TsuFg else Color(0xFF665B55),
+              topLeft = Offset(handleX, centerY - handleH * 0.5f),
+              size = Size(handleW, handleH),
             )
           }
-          val handleOffset = (maxW - 6.dp) * progressFrac
-          Box(
-            modifier = Modifier
-              .offset(x = handleOffset)
-              .width(6.dp)
-              .height(16.dp)
-              .background(if (canSeek) TsuFg else Color(0xFF665B55), RectangleShape),
-          )
         }
       }
     }
