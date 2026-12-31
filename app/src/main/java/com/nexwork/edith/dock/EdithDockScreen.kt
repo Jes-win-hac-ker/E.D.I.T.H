@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -209,15 +210,22 @@ fun EdithDockScreen(
               .weight(0.38f)
               .fillMaxHeight(),
           )
-          TsugumoriMediaHeroCard(
-            workstation = state.workstation,
-            touchUnlocked = state.touchUnlocked,
-            onAction = onAction,
-            onSeek = onSeek,
+          Column(
             modifier = Modifier
               .weight(0.62f)
               .fillMaxHeight(),
-          )
+          ) {
+            TsugumoriMediaHeroCard(
+              workstation = state.workstation,
+              touchUnlocked = state.touchUnlocked,
+              onAction = onAction,
+              onSeek = onSeek,
+              modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(),
+            )
+            Spacer(modifier = Modifier.weight(1f))
+          }
         }
       } else {
         Column(
@@ -246,7 +254,7 @@ fun EdithDockScreen(
             onSeek = onSeek,
             modifier = Modifier
               .fillMaxWidth()
-              .weight(1f),
+              .wrapContentHeight(),
           )
         }
       }
@@ -648,200 +656,203 @@ private fun TsugumoriMediaHeroCard(
       }
       .padding(1.dp),
   ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      // Main split row: 32x32 glyph matrix | metadata + transport over faint grid
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .weight(1f),
-      ) {
-        // Left artwork/glyph matrix area (~36%)
-        Box(
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      // Main split row locked strictly to the 32x32 glyph square height
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val squareHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Row(
           modifier = Modifier
-            .weight(0.36f)
-            .fillMaxHeight()
-            .drawBehind {
-              drawLine(
-                color = TsuLineColor,
-                start = Offset(size.width, 0f),
-                end = Offset(size.width, size.height),
-                strokeWidth = 1.dp.toPx(),
-              )
-            }
-            .padding(6.dp),
-          contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .height(squareHeight),
         ) {
+          // Left artwork/glyph matrix area (~36%, exact square)
           Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .aspectRatio(1f)
+              .weight(0.36f)
+              .fillMaxHeight()
               .drawBehind {
-                // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
-                val len = 15.dp.toPx()
-                val sw = 1.2.dp.toPx()
-                drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
-                drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
-                drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
-                drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
+                drawLine(
+                  color = TsuLineColor,
+                  start = Offset(size.width, 0f),
+                  end = Offset(size.width, size.height),
+                  strokeWidth = 1.dp.toPx(),
+                )
               }
-              .padding(4.dp),
+              .padding(6.dp),
+            contentAlignment = Alignment.Center,
           ) {
-            TsugumoriGlyphMatrix(
-              title = title,
-              artist = artist,
-              mediaAvailable = mediaAvailable,
-              modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                  // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
+                  val len = 15.dp.toPx()
+                  val sw = 1.2.dp.toPx()
+                  drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
+                  drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
+                  drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
+                  drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
+                }
+                .padding(4.dp),
+            ) {
+              TsugumoriGlyphMatrix(
+                title = title,
+                artist = artist,
+                mediaAvailable = mediaAvailable,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
           }
-        }
 
-        // Right metadata + transport area (~64%) with faint 24dp #cc1515 grid
-        Box(
-          modifier = Modifier
-            .weight(0.64f)
-            .fillMaxHeight()
-            .clipToBounds()
-            .drawBehind {
-              val step = 24.dp.toPx().coerceAtLeast(1f)
-              val gridColor = TsuAccent.copy(alpha = 0.035f)
-              var x = 0f
-              while (x < size.width) {
-                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                x += step
+          // Right metadata + transport area (~64%) with faint 24dp #cc1515 grid
+          Box(
+            modifier = Modifier
+              .weight(0.64f)
+              .fillMaxHeight()
+              .clipToBounds()
+              .drawBehind {
+                val step = 24.dp.toPx().coerceAtLeast(1f)
+                val gridColor = TsuAccent.copy(alpha = 0.035f)
+                var x = 0f
+                while (x < size.width) {
+                  drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                  x += step
+                }
+                var y = 0f
+                while (y < size.height) {
+                  drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                  y += step
+                }
               }
-              var y = 0f
-              while (y < size.height) {
-                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                y += step
-              }
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-          Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+              .padding(horizontal = 12.dp, vertical = 8.dp),
           ) {
-            // 01 //  ...  ■ PLAYING
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = "$trackNumText //",
-                color = TsuTrackNum,
-                fontFamily = style.telemetryFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                letterSpacing = 1.0.sp,
-              )
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Box(
-                  modifier = Modifier
-                    .size(7.dp)
-                    .background(if (isPlaying) TsuAccent else TsuPipIdle, RectangleShape),
-                )
-                Text(
-                  text = statusText,
-                  color = TsuMuted,
-                  fontFamily = style.telemetryFontFamily,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 13.sp,
-                  letterSpacing = 1.0.sp,
-                )
-              }
-            }
-
-            // Track Title + Artist
             Column(
-              modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+              modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.SpaceBetween,
             ) {
-              Text(
-                text = title,
-                color = TsuFg,
-                fontFamily = style.fontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 32.sp,
-                lineHeight = 35.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (artist.isNotBlank()) {
-                Text(
-                  text = artist,
-                  color = TsuArtist,
-                  fontFamily = style.fontFamily,
-                  fontWeight = FontWeight.Medium,
-                  fontSize = 17.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-
-            // Album Row
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(1.dp)
-                  .background(TsuSubDivider, RectangleShape),
-              )
+              // 01 //  ...  ■ PLAYING
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = "ALBUM",
-                  color = TsuLabel,
+                  text = "$trackNumText //",
+                  color = TsuTrackNum,
                   fontFamily = style.telemetryFontFamily,
                   fontWeight = FontWeight.Bold,
                   fontSize = 12.sp,
-                  letterSpacing = 1.3.sp,
+                  letterSpacing = 1.0.sp,
                 )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(6.dp)
+                      .background(if (isPlaying) TsuAccent else TsuPipIdle, RectangleShape),
+                  )
+                  Text(
+                    text = statusText,
+                    color = TsuMuted,
+                    fontFamily = style.telemetryFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.0.sp,
+                  )
+                }
+              }
+
+              // Track Title + Artist
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                  text = album,
-                  color = TsuArtist,
-                  fontFamily = style.telemetryFontFamily,
-                  fontSize = 13.5.sp,
-                  letterSpacing = 0.5.sp,
-                  maxLines = 1,
+                  text = title,
+                  color = TsuFg,
+                  fontFamily = style.fontFamily,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 24.sp,
+                  lineHeight = 26.sp,
+                  maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
+                if (artist.isNotBlank()) {
+                  Text(
+                    text = artist,
+                    color = TsuArtist,
+                    fontFamily = style.fontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
-            }
 
-            // Transport Buttons
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              TsuTransportButton(
-                label = "PREV",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = false,
-                onClick = { onAction("media_prev") },
-                modifier = Modifier.weight(1f),
-              )
-              TsuTransportButton(
-                label = if (isPlaying) "PAUSE" else "PLAY",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = true,
-                onClick = { onAction("media_play_pause") },
-                modifier = Modifier.weight(1.4f),
-              )
-              TsuTransportButton(
-                label = "NEXT",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = false,
-                onClick = { onAction("media_next") },
-                modifier = Modifier.weight(1f),
-              )
+              // Album Row
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(TsuSubDivider, RectangleShape),
+                )
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "ALBUM",
+                    color = TsuLabel,
+                    fontFamily = style.telemetryFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                  )
+                  Text(
+                    text = album,
+                    color = TsuArtist,
+                    fontFamily = style.telemetryFontFamily,
+                    fontSize = 12.5.sp,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              // Transport Buttons
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                TsuTransportButton(
+                  label = "PREV",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = false,
+                  onClick = { onAction("media_prev") },
+                  modifier = Modifier.weight(1f),
+                )
+                TsuTransportButton(
+                  label = if (isPlaying) "PAUSE" else "PLAY",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = true,
+                  onClick = { onAction("media_play_pause") },
+                  modifier = Modifier.weight(1.4f),
+                )
+                TsuTransportButton(
+                  label = "NEXT",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = false,
+                  onClick = { onAction("media_next") },
+                  modifier = Modifier.weight(1f),
+                )
+              }
             }
           }
         }
@@ -854,8 +865,8 @@ private fun TsugumoriMediaHeroCard(
           .drawBehind {
             drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
           }
-          .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+          .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -867,14 +878,14 @@ private fun TsugumoriMediaHeroCard(
             color = TsuFg,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+            fontSize = 20.sp,
           )
           Text(
             text = "TOTAL // ${if (lengthSecs > 0.0) fmtMediaTime(lengthSecs) else "--:--"}",
             color = TsuMuted,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 13.5.sp,
+            fontSize = 12.sp,
             letterSpacing = 0.8.sp,
           )
         }
@@ -883,14 +894,14 @@ private fun TsugumoriMediaHeroCard(
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(9.dp)
+            .height(8.dp)
             .drawBehind {
               val ticks = 21
               val sw = 1.5.dp.toPx()
               for (i in 0 until ticks) {
                 val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
                 val major = i % 5 == 0
-                val h = if (major) 9.dp.toPx() else 5.dp.toPx()
+                val h = if (major) 8.dp.toPx() else 4.dp.toPx()
                 val c = if (major) TsuTickMajor else TsuTickMinor
                 drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
               }
@@ -906,7 +917,7 @@ private fun TsugumoriMediaHeroCard(
         BoxWithConstraints(
           modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(22.dp)
             .pointerInput(touchUnlocked, canSeek, lengthSecs) {
               if (!touchUnlocked || !canSeek) return@pointerInput
               detectTapGestures { offset ->
@@ -952,12 +963,12 @@ private fun TsugumoriMediaHeroCard(
                 .background(TsuAccent, RectangleShape),
             )
           }
-          val handleOffset = (maxW - 7.dp) * progressFrac
+          val handleOffset = (maxW - 6.dp) * progressFrac
           Box(
             modifier = Modifier
               .offset(x = handleOffset)
-              .width(7.dp)
-              .height(20.dp)
+              .width(6.dp)
+              .height(16.dp)
               .background(if (canSeek) TsuFg else Color(0xFF665B55), RectangleShape),
           )
         }
@@ -1118,7 +1129,7 @@ private fun TsuTransportButton(
   }
   Box(
     modifier = modifier
-      .height(48.dp)
+      .height(40.dp)
       .background(bg, RectangleShape)
       .border(1.dp, borderColor, RectangleShape)
       .clickable(enabled = enabled, onClick = onClick),
@@ -1129,8 +1140,8 @@ private fun TsuTransportButton(
       color = textColor,
       fontFamily = style.telemetryFontFamily,
       fontWeight = FontWeight.Bold,
-      fontSize = 14.sp,
-      letterSpacing = 1.2.sp,
+      fontSize = 13.sp,
+      letterSpacing = 1.1.sp,
       maxLines = 1,
     )
   }
