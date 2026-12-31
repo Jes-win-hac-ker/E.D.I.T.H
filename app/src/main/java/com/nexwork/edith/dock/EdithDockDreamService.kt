@@ -124,20 +124,6 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
               touchGuard.onDoubleTap(SystemClock.elapsedRealtime())
               syncTouchAndBrightness()
             },
-            onLockTouch = {
-              touchGuard.lock()
-              syncTouchAndBrightness()
-            },
-            onToggleManualDim = {
-              touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
-              val nextOverride = when (uiState.manualDimOverride) {
-                true -> null
-                false -> true
-                null -> if (uiState.posture == DockPosture.FLAT) false else true
-              }
-              uiState = uiState.copy(manualDimOverride = nextOverride)
-              syncTouchAndBrightness()
-            },
             onAction = { action ->
               touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
               syncTouchAndBrightness()

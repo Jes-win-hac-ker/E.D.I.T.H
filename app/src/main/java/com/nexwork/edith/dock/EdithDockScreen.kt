@@ -124,8 +124,6 @@ private val PIXEL_SHIFT_STEPS = listOf(
 fun EdithDockScreen(
   state: DockUiState,
   onDoubleTapUnlock: () -> Unit,
-  onLockTouch: () -> Unit,
-  onToggleManualDim: () -> Unit,
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
   onSetVolume: (Int) -> Unit,
@@ -200,8 +198,6 @@ fun EdithDockScreen(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
-            onLockTouch = onLockTouch,
-            onToggleManualDim = onToggleManualDim,
             modifier = Modifier
               .weight(0.38f)
               .fillMaxHeight(),
@@ -246,8 +242,6 @@ fun EdithDockScreen(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
-            onLockTouch = onLockTouch,
-            onToggleManualDim = onToggleManualDim,
             modifier = Modifier.fillMaxWidth(),
           )
           TsugumoriMediaHeroCard(
@@ -295,20 +289,11 @@ private fun DockLeftCompactColumn(
   accentText: Color,
   accentGraphic: Color,
   muted: Color,
-  onLockTouch: () -> Unit,
-  onToggleManualDim: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
   val ws = state.workstation
   val chargeShort = if (state.phoneCharging) "CHG" else "BAT"
-  val postureTag = when {
-    state.manualDimOverride == true -> "DIM"
-    state.manualDimOverride == false -> "BRT"
-    state.posture == DockPosture.FLAT -> "FLAT"
-    else -> "STAND"
-  }
-  val guardTag = if (state.touchUnlocked) "ARMED" else "2xTAP"
 
   Column(
     modifier = modifier
@@ -316,7 +301,7 @@ private fun DockLeftCompactColumn(
       .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    // 1. Full-Width Hero Clock + Compact Status Header
+    // 1. Full-Width Hero Clock + Date/Charge Header
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -331,27 +316,13 @@ private fun DockLeftCompactColumn(
           fontSize = 14.sp,
           letterSpacing = 1.0.sp,
         )
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          CompactBadge(
-            text = postureTag,
-            active = state.posture == DockPosture.UPRIGHT && state.manualDimOverride != true,
-            accentText = accentText,
-            accentGraphic = accentGraphic,
-            muted = muted,
-            onClick = if (state.touchUnlocked) onToggleManualDim else null,
-          )
-          CompactBadge(
-            text = guardTag,
-            active = state.touchUnlocked,
-            accentText = accentText,
-            accentGraphic = accentGraphic,
-            muted = muted,
-            onClick = if (state.touchUnlocked) onLockTouch else null,
-          )
-        }
+        Text(
+          text = "$chargeShort ${state.phoneBatteryPercent}%  ${if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"}",
+          color = accentText,
+          fontFamily = style.telemetryFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
+        )
       }
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -376,26 +347,6 @@ private fun DockLeftCompactColumn(
           fontWeight = FontWeight.Bold,
           fontSize = 26.sp,
           modifier = Modifier.padding(bottom = 10.dp),
-        )
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "$chargeShort ${state.phoneBatteryPercent}%",
-          color = accentText,
-          fontFamily = style.telemetryFontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = 14.sp,
-        )
-        Text(
-          text = if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C",
-          color = TextSilver,
-          fontFamily = style.telemetryFontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
         )
       }
     }
@@ -1306,36 +1257,6 @@ private fun TsuTransportButton(
       fontWeight = FontWeight.Bold,
       fontSize = 13.sp,
       letterSpacing = 1.1.sp,
-      maxLines = 1,
-    )
-  }
-}
-
-@Composable
-private fun CompactBadge(
-  text: String,
-  active: Boolean,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
-  onClick: (() -> Unit)? = null,
-) {
-  val style = LocalLauncherStyle.current
-  val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-  Box(
-    modifier = Modifier
-      .background(Color(0xD9050508), RectangleShape)
-      .border(0.9.dp, if (active) accentGraphic else muted.copy(alpha = 0.6f), RectangleShape)
-      .then(clickMod)
-      .padding(horizontal = 6.dp, vertical = 3.dp),
-  ) {
-    Text(
-      text = text,
-      color = if (active) accentText else TextSilver,
-      fontFamily = style.telemetryFontFamily,
-      fontWeight = FontWeight.Bold,
-      fontSize = 10.sp,
-      letterSpacing = 0.7.sp,
       maxLines = 1,
     )
   }
