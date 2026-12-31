@@ -1,8 +1,10 @@
 package com.nexwork.edith.dock
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
@@ -88,9 +90,7 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
     val w = window
     if (w != null) {
-      val lp = w.attributes
-      lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-      w.attributes = lp
+      requestLandscapeOrientation()
       WindowCompat.setDecorFitsSystemWindows(w, false)
       WindowInsetsControllerCompat(w, w.decorView).apply {
         hide(WindowInsetsCompat.Type.systemBars())
@@ -183,6 +183,7 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
   override fun onDreamingStarted() {
     super.onDreamingStarted()
+    requestLandscapeOrientation()
     touchGuard.lock()
     registerBatteryReceiver()
     startPostureSensor()
@@ -241,6 +242,21 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
   }
 
   override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+  private fun requestLandscapeOrientation() {
+    val w = window ?: return
+    var ctx: Context? = w.context
+    while (ctx != null) {
+      if (ctx is Activity) {
+        ctx.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        break
+      }
+      ctx = (ctx as? ContextWrapper)?.baseContext
+    }
+    val lp = w.attributes
+    lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    w.attributes = lp
+  }
 
   private fun syncTouchAndBrightness() {
     val unlocked = touchGuard.isUnlocked(SystemClock.elapsedRealtime())
