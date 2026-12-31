@@ -49,8 +49,12 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +91,13 @@ private val TsuPipIdle = Color(0xFF77655A)
 private val TsuTickMajor = Color(0xFF85715F)
 private val TsuTickMinor = Color(0xFF514239)
 private val TsuSeekTrack = Color(0xFF483B34)
+
+// Exact Hyprland Quickshell LoqDashboard.qml AsciiBar tokens
+private val LoqBrightText = Color(0xFFE8E8E8)
+private val LoqCrimson = Color(0xFFCC1515)
+private val LoqFaintBracket = Color(0xFF4D4D4D)
+private val LoqEmptyCell = Color(0xFF333333)
+private val LoqDimText = Color(0xFF8C8C8C)
 
 data class DockUiState(
   val workstation: DockWorkstationStatus? = null,
@@ -399,13 +410,11 @@ private fun DockLeftCompactColumn(
             fontSize = 12.sp,
           )
         }
-        CompactBarMetric(
+        LoqAsciiBarMetric(
           label = "CPU",
           value = "${ws.cpuPercent}%",
           fraction = (ws.cpuPercent / 100f).coerceIn(0f, 1f),
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
+          fillColor = LoqBrightText,
         )
         val ramFrac = if (ws.ramUsedGb != null && ws.ramTotalGb != null && ws.ramTotalGb > 0.0) {
           (ws.ramUsedGb / ws.ramTotalGb).toFloat().coerceIn(0f, 1f)
@@ -413,17 +422,16 @@ private fun DockLeftCompactColumn(
           0f
         }
         val ramLabel = if (ws.ramUsedGb != null && ws.ramTotalGb != null) {
-          "${String.format(Locale.US, "%.1f", ws.ramUsedGb)}/${String.format(Locale.US, "%.1f", ws.ramTotalGb)}G"
+          val pct = (ramFrac * 100f).roundToInt()
+          "${String.format(Locale.US, "%.1f", ws.ramUsedGb)}/${String.format(Locale.US, "%.1f", ws.ramTotalGb)}G [$pct%]"
         } else {
           "--"
         }
-        CompactBarMetric(
+        LoqAsciiBarMetric(
           label = "RAM",
           value = ramLabel,
           fraction = ramFrac,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
+          fillColor = LoqBrightText,
         )
         val gpuPct = ws.gpuPercent ?: 0
         val gpuLabel = buildString {
@@ -433,13 +441,11 @@ private fun DockLeftCompactColumn(
             append(" ${String.format(Locale.US, "%.1f", ws.vramUsedGb)}/${String.format(Locale.US, "%.0f", ws.vramTotalGb)}G")
           }
         }
-        CompactBarMetric(
+        LoqAsciiBarMetric(
           label = "GPU",
           value = gpuLabel,
           fraction = (gpuPct / 100f).coerceIn(0f, 1f),
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
+          fillColor = LoqCrimson,
         )
       } else {
         Text(
@@ -1157,49 +1163,79 @@ private fun CompactBadge(
   }
 }
 
+/**
+ * Exact Hyprland Quickshell `LoqDashboard.qml` `AsciiBar` bracketed block/shade meter
+ * (`[████████▓░░░░░░]`) with dotted-leader header row (`CPU .......... 12%`).
+ */
 @Composable
-private fun CompactBarMetric(
+private fun LoqAsciiBarMetric(
   label: String,
   value: String,
   fraction: Float,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
+  fillColor: Color,
 ) {
-  val style = LocalLauncherStyle.current
-  Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Text(
         text = label,
-        color = accentText,
-        fontFamily = style.telemetryFontFamily,
+        color = LoqDimText,
+        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 12.5.sp,
-        letterSpacing = 0.7.sp,
+        fontSize = 12.sp,
+        letterSpacing = 0.8.sp,
+        maxLines = 1,
+      )
+      Text(
+        text = ".".repeat(40),
+        color = LoqEmptyCell,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = Modifier.weight(1f),
       )
       Text(
         text = value,
-        color = TextPureWhite,
-        fontFamily = style.telemetryFontFamily,
+        color = LoqBrightText,
+        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
         fontSize = 12.5.sp,
         maxLines = 1,
       )
     }
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(7.dp)
-        .background(muted.copy(alpha = 0.28f), RectangleShape),
-    ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth(fraction.coerceIn(0f, 1f))
-          .fillMaxHeight()
-          .background(accentGraphic, RectangleShape),
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val totalCells = ((maxWidth.value / 7.8f).toInt() - 2).coerceIn(10, 28)
+      val filled = (fraction.coerceIn(0f, 1f) * totalCells).roundToInt().coerceIn(0, totalCells)
+      val hasCap = filled in 1 until totalCells
+      val filledText = when {
+        filled == 0 -> ""
+        hasCap -> "\u2588".repeat(filled - 1) + "\u2593"
+        else -> "\u2588".repeat(filled)
+      }
+      val emptyText = "\u2591".repeat((totalCells - filled).coerceAtLeast(0))
+      val barString = buildAnnotatedString {
+        withStyle(SpanStyle(color = LoqFaintBracket)) { append('[') }
+        if (filledText.isNotEmpty()) {
+          withStyle(SpanStyle(color = fillColor)) { append(filledText) }
+        }
+        if (emptyText.isNotEmpty()) {
+          withStyle(SpanStyle(color = LoqEmptyCell)) { append(emptyText) }
+        }
+        withStyle(SpanStyle(color = LoqFaintBracket)) { append(']') }
+      }
+      Text(
+        text = barString,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 13.sp,
+        lineHeight = 14.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
       )
     }
   }
