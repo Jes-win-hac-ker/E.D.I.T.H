@@ -1,17 +1,23 @@
 package com.nexwork.edith.dock
 
 import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,18 +30,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +60,32 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+// Exact Hyprland Quickshell Tsugumori Player.qml / Theme.qml tokens
+private val TsuSurface = Color(0xFF0A0A0A)
+private val TsuFg = Color(0xFFE8E8E8)
+private val TsuAccent = Color(0xFFCC1515)
+private val TsuOuterBorder = Color(0xFF453A34)
+private val TsuLineColor = Color(0xFF3B312C)
+private val TsuSubDivider = Color(0xFF342B26)
+private val TsuInnerBracket = Color(0xFF7D6B5E)
+private val TsuMuted = Color(0xFFA7A29E)
+private val TsuArtist = Color(0xFFB8B2AC)
+private val TsuLabel = Color(0xFF8F847C)
+private val TsuTrackNum = Color(0xFFD76151)
+private val TsuPipIdle = Color(0xFF77655A)
+private val TsuTickMajor = Color(0xFF85715F)
+private val TsuTickMinor = Color(0xFF514239)
+private val TsuSeekTrack = Color(0xFF483B34)
 
 data class DockUiState(
   val workstation: DockWorkstationStatus? = null,
@@ -80,6 +115,7 @@ fun EdithDockScreen(
   onLockTouch: () -> Unit,
   onToggleManualDim: () -> Unit,
   onAction: (String) -> Unit,
+  onSeek: (Double) -> Unit,
   onClipPush: () -> Unit,
   onExit: () -> Unit,
 ) {
@@ -131,29 +167,19 @@ fun EdithDockScreen(
       .fillMaxSize()
       .background(bgBrush),
   ) {
-    Column(
+    Box(
       modifier = Modifier
         .fillMaxSize()
         .offset { IntOffset(shiftX.dp.roundToPx(), shiftY.dp.roundToPx()) }
-        .padding(horizontal = 18.dp, vertical = 12.dp)
+        .padding(horizontal = 14.dp, vertical = 12.dp)
         .alpha(contentAlpha),
     ) {
-      DockTopRail(
-        state = state,
-        accentText = accentText,
-        accentGraphic = accentGraphic,
-        muted = muted,
-      )
-      Spacer(modifier = Modifier.height(10.dp))
-
       if (isLandscape) {
         Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
+          modifier = Modifier.fillMaxSize(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          DockLeftClockColumn(
+          DockLeftCompactColumn(
             timeStr = timeStr,
             secStr = secStr,
             dateStr = dateStr,
@@ -163,31 +189,29 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
-            onExit = onExit,
-            modifier = Modifier
-              .weight(0.42f)
-              .fillMaxHeight(),
-          )
-          DockRightTelemetryColumn(
-            state = state,
-            accentText = accentText,
-            accentGraphic = accentGraphic,
-            muted = muted,
             onAction = onAction,
             onClipPush = onClipPush,
+            onExit = onExit,
             modifier = Modifier
-              .weight(0.58f)
+              .weight(0.37f)
+              .fillMaxHeight(),
+          )
+          TsugumoriMediaHeroCard(
+            workstation = state.workstation,
+            touchUnlocked = state.touchUnlocked,
+            onAction = onAction,
+            onSeek = onSeek,
+            modifier = Modifier
+              .weight(0.63f)
               .fillMaxHeight(),
           )
         }
       } else {
         Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f),
+          modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          DockLeftClockColumn(
+          DockLeftCompactColumn(
             timeStr = timeStr,
             secStr = secStr,
             dateStr = dateStr,
@@ -197,16 +221,16 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
+            onAction = onAction,
+            onClipPush = onClipPush,
             onExit = onExit,
             modifier = Modifier.fillMaxWidth(),
           )
-          DockRightTelemetryColumn(
-            state = state,
-            accentText = accentText,
-            accentGraphic = accentGraphic,
-            muted = muted,
+          TsugumoriMediaHeroCard(
+            workstation = state.workstation,
+            touchUnlocked = state.touchUnlocked,
             onAction = onAction,
-            onClipPush = onClipPush,
+            onSeek = onSeek,
             modifier = Modifier
               .fillMaxWidth()
               .weight(1f),
@@ -231,130 +255,7 @@ fun EdithDockScreen(
 }
 
 @Composable
-private fun DockTopRail(
-  state: DockUiState,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
-) {
-  val style = LocalLauncherStyle.current
-  val ws = state.workstation
-  val linkLabel = if (ws != null) {
-    "SYS.DOCK // LINK: ONLINE [${ws.hostname.uppercase(Locale.getDefault())}]"
-  } else {
-    "SYS.DOCK // STANDALONE MODE"
-  }
-  val guardLabel = if (state.touchUnlocked) "TOUCH ARMED" else "2xTAP TO INTERACT"
-  val postureLabel = when {
-    state.manualDimOverride == true -> "MANUAL DIM"
-    state.manualDimOverride == false -> "MANUAL BRIGHT"
-    state.posture == DockPosture.FLAT -> "FLAT // AUTO-DIM"
-    else -> "STAND // NORMAL"
-  }
-
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .drawBehind {
-        val y = size.height
-        drawLine(
-          color = muted.copy(alpha = 0.65f),
-          start = Offset(0f, y),
-          end = Offset(size.width, y),
-          strokeWidth = 1.2.dp.toPx(),
-        )
-        drawLine(
-          color = accentGraphic.copy(alpha = if (ws != null) 0.90f else 0.45f),
-          start = Offset(0f, y),
-          end = Offset(size.width * 0.34f, y),
-          strokeWidth = 2.0.dp.toPx(),
-        )
-      }
-      .padding(bottom = 6.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .size(6.dp)
-            .background(if (ws != null) accentGraphic else muted, RectangleShape),
-        )
-        Text(
-          text = linkLabel,
-          color = if (ws != null) accentText else TextSilver,
-          fontFamily = style.telemetryFontFamily,
-          fontSize = 10.sp,
-          letterSpacing = 1.0.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        DockRailTag(
-          text = postureLabel,
-          active = state.posture == DockPosture.UPRIGHT && state.manualDimOverride != true,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-        )
-        DockRailTag(
-          text = guardLabel,
-          active = state.touchUnlocked,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun DockRailTag(
-  text: String,
-  active: Boolean,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
-) {
-  val style = LocalLauncherStyle.current
-  Row(
-    modifier = Modifier
-      .background(Color(0xD9050508), RectangleShape)
-      .border(0.8.dp, if (active) accentGraphic else muted.copy(alpha = 0.65f), RectangleShape)
-      .padding(horizontal = 7.dp, vertical = 2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
-  ) {
-    Box(
-      modifier = Modifier
-        .size(4.dp)
-        .background(if (active) accentGraphic else muted, RectangleShape),
-    )
-    Text(
-      text = text,
-      color = if (active) accentText else TextSilver,
-      fontFamily = style.telemetryFontFamily,
-      fontSize = 8.5.sp,
-      letterSpacing = 0.8.sp,
-      maxLines = 1,
-    )
-  }
-}
-
-@Composable
-private fun DockLeftClockColumn(
+private fun DockLeftCompactColumn(
   timeStr: String,
   secStr: String,
   dateStr: String,
@@ -364,200 +265,129 @@ private fun DockLeftClockColumn(
   muted: Color,
   onLockTouch: () -> Unit,
   onToggleManualDim: () -> Unit,
+  onAction: (String) -> Unit,
+  onClipPush: () -> Unit,
   onExit: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
-  val chargeWord = if (state.phoneCharging) "CHARGING" else "BATTERY"
-  val notifText = if (state.unreadNotifications == 0) {
-    "0 UNREAD NOTIFICATIONS"
-  } else {
-    "${state.unreadNotifications} UNREAD NOTIFICATION${if (state.unreadNotifications == 1) "" else "S"}"
+  val ws = state.workstation
+  val chargeShort = if (state.phoneCharging) "CHG" else "BAT"
+  val postureTag = when {
+    state.manualDimOverride == true -> "DIM"
+    state.manualDimOverride == false -> "BRT"
+    state.posture == DockPosture.FLAT -> "FLAT"
+    else -> "STAND"
   }
+  val guardTag = if (state.touchUnlocked) "ARMED" else "2xTAP"
 
   Column(
     modifier = modifier
       .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
-      .padding(16.dp),
+      .padding(12.dp),
     verticalArrangement = Arrangement.SpaceBetween,
   ) {
+    // 1. Compact Clock + Date
     Column {
-      Text(
-        text = "LOCAL TIME // MOTO G45",
-        color = accentText,
-        fontFamily = style.telemetryFontFamily,
-        fontSize = 9.sp,
-        letterSpacing = 1.1.sp,
-      )
-      Spacer(modifier = Modifier.height(6.dp))
-      Row(
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Text(
-          text = timeStr,
-          color = TextPureWhite,
-          fontFamily = style.fontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = 64.sp,
-          lineHeight = 64.sp,
-        )
-        Text(
-          text = secStr,
-          color = accentText,
-          fontFamily = style.telemetryFontFamily,
-          fontSize = 22.sp,
-          modifier = Modifier.padding(bottom = 10.dp),
-        )
-      }
-      Text(
-        text = dateStr,
-        color = TextSilver,
-        fontFamily = style.telemetryFontFamily,
-        fontSize = 13.sp,
-        letterSpacing = 1.4.sp,
-      )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(1.dp)
-          .background(muted.copy(alpha = 0.55f), RectangleShape),
-      )
       Row(
         modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "$chargeWord  ${state.phoneBatteryPercent}%",
-          color = TextPureWhite,
-          fontFamily = style.telemetryFontFamily,
-          fontSize = 11.sp,
-          letterSpacing = 0.9.sp,
-        )
-        Text(
-          text = if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C",
-          color = accentText,
-          fontFamily = style.telemetryFontFamily,
-          fontSize = 11.sp,
-        )
-      }
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .size(5.dp)
-            .background(if (state.unreadNotifications > 0) accentGraphic else muted, RectangleShape),
-        )
-        Text(
-          text = state.statusFeedback ?: notifText,
-          color = TextSilver,
-          fontFamily = style.telemetryFontFamily,
-          fontSize = 9.5.sp,
-          letterSpacing = 0.8.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        val dimLabel = when (state.manualDimOverride) {
-          true -> "AUTO DIM"
-          false -> "DIM NOW"
-          null -> if (state.posture == DockPosture.FLAT) "BRIGHT" else "DIM"
+        Row(
+          verticalAlignment = Alignment.Bottom,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Text(
+            text = timeStr,
+            color = TextPureWhite,
+            fontFamily = style.fontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 44.sp,
+            lineHeight = 44.sp,
+          )
+          Text(
+            text = secStr,
+            color = accentText,
+            fontFamily = style.telemetryFontFamily,
+            fontSize = 15.sp,
+            modifier = Modifier.padding(bottom = 6.dp),
+          )
         }
-        DockChip(
-          label = dimLabel,
-          enabled = state.touchUnlocked,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = onToggleManualDim,
-          modifier = Modifier.weight(1f),
-        )
-        if (state.touchUnlocked) {
-          DockChip(
-            label = "LOCK TOUCH",
-            enabled = true,
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          CompactBadge(
+            text = postureTag,
+            active = state.posture == DockPosture.UPRIGHT && state.manualDimOverride != true,
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
-            onClick = onLockTouch,
-            modifier = Modifier.weight(1f),
+          )
+          CompactBadge(
+            text = guardTag,
+            active = state.touchUnlocked,
+            accentText = accentText,
+            accentGraphic = accentGraphic,
+            muted = muted,
           )
         }
-        DockChip(
-          label = "EXIT",
-          enabled = state.touchUnlocked,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = onExit,
-          modifier = Modifier.weight(0.75f),
-        )
       }
-    }
-  }
-}
-
-@Composable
-private fun DockRightTelemetryColumn(
-  state: DockUiState,
-  accentText: Color,
-  accentGraphic: Color,
-  muted: Color,
-  onAction: (String) -> Unit,
-  onClipPush: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val style = LocalLauncherStyle.current
-  val ws = state.workstation
-
-  Column(
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    // 1. Workstation Telemetry Plate
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(1.15f)
-        .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
-        .padding(12.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-    ) {
+      Spacer(modifier = Modifier.height(2.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = if (ws != null) "WORKSTATION // ARCH LINUX" else "WORKSTATION // OFFLINE",
+          text = dateStr,
+          color = TextSilver,
+          fontFamily = style.telemetryFontFamily,
+          fontSize = 10.5.sp,
+          letterSpacing = 1.1.sp,
+        )
+        Text(
+          text = "$chargeShort ${state.phoneBatteryPercent}%  ${if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"}",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
           fontSize = 9.5.sp,
-          letterSpacing = 1.0.sp,
         )
-        if (ws != null && ws.kdeConnected) {
+      }
+    }
+
+    // Divider
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(1.dp)
+        .background(muted.copy(alpha = 0.45f), RectangleShape),
+    )
+
+    // 2. Compact Workstation Telemetry
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      if (ws != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
           Text(
-            text = "KDE LINK OK",
-            color = TextSilver,
+            text = "ARCH // ${ws.hostname.uppercase(Locale.getDefault())}",
+            color = accentText,
             fontFamily = style.telemetryFontFamily,
-            fontSize = 8.5.sp,
+            fontSize = 9.sp,
             letterSpacing = 0.8.sp,
           )
+          val volStr = if (ws.volumePercent != null) {
+            if (ws.volumeMuted) "VOL MUTED" else "VOL ${ws.volumePercent}%"
+          } else {
+            "VOL --"
+          }
+          Text(
+            text = volStr,
+            color = TextSilver,
+            fontFamily = style.telemetryFontFamily,
+            fontSize = 9.sp,
+          )
         }
-      }
-
-      if (ws != null) {
-        DockBarMetric(
+        CompactBarMetric(
           label = "CPU",
           value = "${ws.cpuPercent}%",
           fraction = (ws.cpuPercent / 100f).coerceIn(0f, 1f),
@@ -575,7 +405,7 @@ private fun DockRightTelemetryColumn(
         } else {
           "--"
         }
-        DockBarMetric(
+        CompactBarMetric(
           label = "RAM",
           value = ramLabel,
           fraction = ramFrac,
@@ -584,146 +414,56 @@ private fun DockRightTelemetryColumn(
           muted = muted,
         )
         val gpuPct = ws.gpuPercent ?: 0
-        val gpuValue = buildString {
+        val gpuLabel = buildString {
           append(if (ws.gpuPercent != null) "$gpuPct%" else "--")
-          if (ws.gpuTempC != null) append("  ${ws.gpuTempC}C")
+          if (ws.gpuTempC != null) append(" ${ws.gpuTempC}C")
           if (ws.vramUsedGb != null && ws.vramTotalGb != null) {
-            append("  ${String.format(Locale.US, "%.1f", ws.vramUsedGb)}/${String.format(Locale.US, "%.0f", ws.vramTotalGb)}G")
+            append(" ${String.format(Locale.US, "%.1f", ws.vramUsedGb)}/${String.format(Locale.US, "%.0f", ws.vramTotalGb)}G")
           }
         }
-        DockBarMetric(
+        CompactBarMetric(
           label = "GPU",
-          value = gpuValue,
+          value = gpuLabel,
           fraction = (gpuPct / 100f).coerceIn(0f, 1f),
           accentText = accentText,
           accentGraphic = accentGraphic,
           muted = muted,
         )
       } else {
-        Column(
-          modifier = Modifier.fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Text(
-            text = "NO KDE CONNECT BRIDGE ON LAN",
-            color = TextPureWhite,
-            fontFamily = style.fontFamily,
-            fontSize = 11.sp,
-            letterSpacing = 0.8.sp,
-          )
-          Text(
-            text = "RUNNING IN STANDALONE DOCK MODE. CONNECT TO HOME WI-FI FOR LIVE TELEMETRY.",
-            color = TextSilver,
-            fontFamily = style.telemetryFontFamily,
-            fontSize = 9.sp,
-            lineHeight = 13.sp,
-          )
-        }
-      }
-    }
-
-    // 2. Media Plate
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(0.9f)
-        .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
-        .padding(12.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-      val media = ws?.media
-      val mediaState = media?.status?.uppercase(Locale.getDefault()) ?: "IDLE"
-      Text(
-        text = "MEDIA // MPRIS [$mediaState]",
-        color = accentText,
-        fontFamily = style.telemetryFontFamily,
-        fontSize = 9.sp,
-        letterSpacing = 1.0.sp,
-      )
-      val trackLine = when {
-        media == null -> "OFFLINE"
-        media.title.isBlank() -> "NO ACTIVE TRACK"
-        media.artist.isBlank() -> media.title
-        else -> "${media.title} — ${media.artist}"
-      }
-      Text(
-        text = trackLine,
-        color = TextPureWhite,
-        fontFamily = style.fontFamily,
-        fontSize = 12.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        DockChip(
-          label = "PREV",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("media_prev") },
-          modifier = Modifier.weight(1f),
-        )
-        DockChip(
-          label = if (media?.status == "Playing") "PAUSE" else "PLAY",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("media_play_pause") },
-          modifier = Modifier.weight(1.2f),
-        )
-        DockChip(
-          label = "NEXT",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("media_next") },
-          modifier = Modifier.weight(1f),
-        )
-      }
-    }
-
-    // 3. Quick Commands Plate
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .weight(0.85f)
-        .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
-        .padding(12.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-      val volLabel = if (ws?.volumePercent != null) {
-        val muteTag = if (ws.volumeMuted) " MUTED" else ""
-        "VOL ${ws.volumePercent}%$muteTag"
-      } else {
-        "VOL --"
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
         Text(
-          text = "KDE CONNECT // COMMANDS",
+          text = "STANDALONE MODE",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
-          fontSize = 9.sp,
-          letterSpacing = 1.0.sp,
+          fontSize = 9.5.sp,
+          letterSpacing = 0.9.sp,
         )
         Text(
-          text = volLabel,
+          text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD NOTIF",
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
           fontSize = 9.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    // 3. Feedback / Unread + 2-Row Compact Chips
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      if (ws != null) {
+        Text(
+          text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD",
+          color = TextSilver,
+          fontFamily = style.telemetryFontFamily,
+          fontSize = 8.5.sp,
+          letterSpacing = 0.7.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
       ) {
         DockChip(
           label = "LOCK",
@@ -735,7 +475,7 @@ private fun DockRightTelemetryColumn(
           modifier = Modifier.weight(1f),
         )
         DockChip(
-          label = "VOL-",
+          label = "V-",
           enabled = state.touchUnlocked && ws != null,
           accentText = accentText,
           accentGraphic = accentGraphic,
@@ -744,7 +484,7 @@ private fun DockRightTelemetryColumn(
           modifier = Modifier.weight(1f),
         )
         DockChip(
-          label = "VOL+",
+          label = "V+",
           enabled = state.touchUnlocked && ws != null,
           accentText = accentText,
           accentGraphic = accentGraphic,
@@ -761,6 +501,11 @@ private fun DockRightTelemetryColumn(
           onClick = { onAction("vol_mute") },
           modifier = Modifier.weight(1f),
         )
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
         DockChip(
           label = "CLIP",
           enabled = state.touchUnlocked && ws != null,
@@ -770,13 +515,625 @@ private fun DockRightTelemetryColumn(
           onClick = onClipPush,
           modifier = Modifier.weight(1f),
         )
+        val dimLabel = when (state.manualDimOverride) {
+          true -> "AUTO"
+          false -> "DIM"
+          null -> if (state.posture == DockPosture.FLAT) "BRT" else "DIM"
+        }
+        DockChip(
+          label = dimLabel,
+          enabled = state.touchUnlocked,
+          accentText = accentText,
+          accentGraphic = accentGraphic,
+          muted = muted,
+          onClick = onToggleManualDim,
+          modifier = Modifier.weight(1f),
+        )
+        if (state.touchUnlocked) {
+          DockChip(
+            label = "ARM",
+            enabled = true,
+            accentText = accentText,
+            accentGraphic = accentGraphic,
+            muted = muted,
+            onClick = onLockTouch,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        DockChip(
+          label = "EXIT",
+          enabled = state.touchUnlocked,
+          accentText = accentText,
+          accentGraphic = accentGraphic,
+          muted = muted,
+          onClick = onExit,
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }
 }
 
+/**
+ * Hyprland Quickshell Tsugumori Player.qml Hero Card (without the TSUGUMORI header bar).
+ */
 @Composable
-private fun DockBarMetric(
+private fun TsugumoriMediaHeroCard(
+  workstation: DockWorkstationStatus?,
+  touchUnlocked: Boolean,
+  onAction: (String) -> Unit,
+  onSeek: (Double) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = LocalLauncherStyle.current
+  val media = workstation?.media
+  val mediaAvailable = workstation != null && media != null && media.status != "Stopped"
+  val isPlaying = mediaAvailable && media?.status == "Playing"
+  val title = if (mediaAvailable && !media?.title.isNullOrBlank()) media!!.title else "NO MEDIA"
+  val artist = if (mediaAvailable) {
+    media?.artist?.takeIf { it.isNotBlank() } ?: "UNKNOWN ARTIST"
+  } else {
+    ""
+  }
+  val album = when {
+    !mediaAvailable -> "NO MEDIA SOURCE"
+    !media?.album.isNullOrBlank() -> media!!.album
+    else -> "MPRIS SOURCE"
+  }
+  val trackNumText = if (mediaAvailable && (media?.trackNumber ?: 0) > 0) {
+    String.format(Locale.US, "%02d", media!!.trackNumber)
+  } else {
+    "--"
+  }
+  val statusText = when {
+    !mediaAvailable -> "IDLE"
+    isPlaying -> "PLAYING"
+    else -> "PAUSED"
+  }
+
+  // Smooth 1-second local elapsed time interpolation synced to bridge polls.
+  val serverPos = media?.positionSecs ?: 0.0
+  val lengthSecs = media?.lengthSecs ?: 0.0
+  val canSeek = mediaAvailable && (media?.canSeek == true) && lengthSecs > 0.0
+  var displayPosSecs by remember { mutableDoubleStateOf(serverPos) }
+  var isScrubbing by remember { mutableStateOf(false) }
+
+  LaunchedEffect(serverPos, media?.title, isPlaying) {
+    if (!isScrubbing) {
+      displayPosSecs = serverPos.coerceIn(0.0, if (lengthSecs > 0.0) lengthSecs else Double.MAX_VALUE)
+    }
+  }
+  LaunchedEffect(isPlaying, lengthSecs) {
+    while (isPlaying) {
+      delay(1_000L)
+      if (!isScrubbing) {
+        val next = displayPosSecs + 1.0
+        displayPosSecs = if (lengthSecs > 0.0) next.coerceAtMost(lengthSecs) else next
+      }
+    }
+  }
+
+  Box(
+    modifier = modifier
+      .background(TsuSurface, RectangleShape)
+      .border(1.dp, TsuOuterBorder, RectangleShape)
+      .drawBehind {
+        // Exact Player.qml outer crimson corner brackets (top-left & bottom-right, 11dp)
+        val len = 11.dp.toPx()
+        val sw = 1.dp.toPx()
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(len, 0f), sw)
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(0f, len), sw)
+        drawLine(TsuAccent, Offset(size.width - len, size.height), Offset(size.width, size.height), sw)
+        drawLine(TsuAccent, Offset(size.width, size.height - len), Offset(size.width, size.height), sw)
+      }
+      .padding(1.dp),
+  ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Main split row: 32x32 glyph matrix | metadata + transport over faint grid
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f),
+      ) {
+        // Left artwork/glyph matrix area (~34%)
+        Box(
+          modifier = Modifier
+            .weight(0.34f)
+            .fillMaxHeight()
+            .drawBehind {
+              drawLine(
+                color = TsuLineColor,
+                start = Offset(size.width, 0f),
+                end = Offset(size.width, size.height),
+                strokeWidth = 1.dp.toPx(),
+              )
+            }
+            .padding(10.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .aspectRatio(1f)
+              .drawBehind {
+                // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
+                val len = 15.dp.toPx()
+                val sw = 1.dp.toPx()
+                drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
+                drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
+                drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
+                drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
+              }
+              .padding(6.dp),
+          ) {
+            TsugumoriGlyphMatrix(
+              title = title,
+              artist = artist,
+              mediaAvailable = mediaAvailable,
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
+        }
+
+        // Right metadata + transport area (~66%) with faint 24dp #cc1515 grid
+        Box(
+          modifier = Modifier
+            .weight(0.66f)
+            .fillMaxHeight()
+            .clipToBounds()
+            .drawBehind {
+              val step = 24.dp.toPx().coerceAtLeast(1f)
+              val gridColor = TsuAccent.copy(alpha = 0.035f)
+              var x = 0f
+              while (x < size.width) {
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                x += step
+              }
+              var y = 0f
+              while (y < size.height) {
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                y += step
+              }
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            // 01 //  ...  ■ PLAYING
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "$trackNumText //",
+                color = TsuTrackNum,
+                fontFamily = style.telemetryFontFamily,
+                fontSize = 11.sp,
+                letterSpacing = 1.0.sp,
+              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(5.dp)
+                    .background(if (isPlaying) TsuAccent else TsuPipIdle, RectangleShape),
+                )
+                Text(
+                  text = statusText,
+                  color = TsuMuted,
+                  fontFamily = style.telemetryFontFamily,
+                  fontSize = 10.5.sp,
+                  letterSpacing = 1.0.sp,
+                )
+              }
+            }
+
+            // Track Title + Artist
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text = title,
+                color = TsuFg,
+                fontFamily = style.fontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 24.sp,
+                lineHeight = 28.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (artist.isNotBlank()) {
+                Text(
+                  text = artist,
+                  color = TsuArtist,
+                  fontFamily = style.fontFamily,
+                  fontSize = 12.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+
+            // Album Row
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(1.dp)
+                  .background(TsuSubDivider, RectangleShape),
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
+              ) {
+                Text(
+                  text = "ALBUM",
+                  color = TsuLabel,
+                  fontFamily = style.telemetryFontFamily,
+                  fontSize = 10.sp,
+                  letterSpacing = 1.4.sp,
+                )
+                Text(
+                  text = album,
+                  color = TsuArtist,
+                  fontFamily = style.telemetryFontFamily,
+                  fontSize = 10.5.sp,
+                  letterSpacing = 0.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+
+            // Transport Buttons
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              TsuTransportButton(
+                label = "PREV",
+                enabled = touchUnlocked && mediaAvailable,
+                primary = false,
+                onClick = { onAction("media_prev") },
+                modifier = Modifier.weight(1f),
+              )
+              TsuTransportButton(
+                label = if (isPlaying) "PAUSE" else "PLAY",
+                enabled = touchUnlocked && mediaAvailable,
+                primary = true,
+                onClick = { onAction("media_play_pause") },
+                modifier = Modifier.weight(1.4f),
+              )
+              TsuTransportButton(
+                label = "NEXT",
+                enabled = touchUnlocked && mediaAvailable,
+                primary = false,
+                onClick = { onAction("media_next") },
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+
+      // Bottom Progress Section: elapsed time / TOTAL // + 21-tick ruler + seek bar
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .drawBehind {
+            drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+          }
+          .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = fmtMediaTime(displayPosSecs),
+            color = TsuFg,
+            fontFamily = style.telemetryFontFamily,
+            fontSize = 16.sp,
+          )
+          Text(
+            text = "TOTAL // ${if (lengthSecs > 0.0) fmtMediaTime(lengthSecs) else "--:--"}",
+            color = TsuMuted,
+            fontFamily = style.telemetryFontFamily,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+          )
+        }
+
+        // 21-tick precision ruler (Player.qml)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .drawBehind {
+              val ticks = 21
+              val sw = 1.dp.toPx()
+              for (i in 0 until ticks) {
+                val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
+                val major = i % 5 == 0
+                val h = if (major) 6.dp.toPx() else 3.dp.toPx()
+                val c = if (major) TsuTickMajor else TsuTickMinor
+                drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
+              }
+            },
+        )
+
+        // Interactive seek bar
+        val progressFrac = if (lengthSecs > 0.0) {
+          (displayPosSecs / lengthSecs).toFloat().coerceIn(0f, 1f)
+        } else {
+          0f
+        }
+        BoxWithConstraints(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .pointerInput(touchUnlocked, canSeek, lengthSecs) {
+              if (!touchUnlocked || !canSeek) return@pointerInput
+              detectTapGestures { offset ->
+                val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val target = frac.toDouble() * lengthSecs
+                displayPosSecs = target
+                onSeek(target)
+              }
+            }
+            .pointerInput(touchUnlocked, canSeek, lengthSecs) {
+              if (!touchUnlocked || !canSeek) return@pointerInput
+              detectHorizontalDragGestures(
+                onDragStart = { offset ->
+                  isScrubbing = true
+                  val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                  displayPosSecs = frac.toDouble() * lengthSecs
+                },
+                onDragEnd = {
+                  isScrubbing = false
+                  onSeek(displayPosSecs)
+                },
+                onDragCancel = { isScrubbing = false },
+                onHorizontalDrag = { change, _ ->
+                  change.consume()
+                  val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                  displayPosSecs = frac.toDouble() * lengthSecs
+                },
+              )
+            },
+          contentAlignment = Alignment.CenterStart,
+        ) {
+          val maxW = maxWidth
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(2.dp)
+              .background(TsuSeekTrack, RectangleShape),
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(progressFrac)
+                .fillMaxHeight()
+                .background(TsuAccent, RectangleShape),
+            )
+          }
+          val handleOffset = (maxW - 5.dp) * progressFrac
+          Box(
+            modifier = Modifier
+              .offset(x = handleOffset)
+              .width(5.dp)
+              .height(15.dp)
+              .background(if (canSeek) TsuFg else Color(0xFF665B55), RectangleShape),
+          )
+        }
+      }
+    }
+  }
+}
+
+private data class GlyphCell(
+  val ch: Char,
+  val alpha: Float,
+  val isRed: Boolean,
+)
+
+/**
+ * Deterministic 32x32 procedural glyph matrix matching Quickshell `PlayerGlyph.qml`.
+ */
+@Composable
+private fun TsugumoriGlyphMatrix(
+  title: String,
+  artist: String,
+  mediaAvailable: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val cells = remember(title, artist, mediaAvailable) {
+    generateGlyphSignature(title, artist, mediaAvailable)
+  }
+  Canvas(modifier = modifier) {
+    val grid = 32
+    val cellW = size.width / grid
+    val cellH = size.height / grid
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      typeface = Typeface.MONOSPACE
+      textAlign = Paint.Align.CENTER
+      textSize = (cellH * 0.96f).coerceAtLeast(4f)
+    }
+    val nc = drawContext.canvas.nativeCanvas
+    val baselineOffset = (paint.descent() + paint.ascent()) * 0.5f
+    for (row in 0 until grid) {
+      val cy = row * cellH + cellH * 0.5f - baselineOffset
+      for (col in 0 until grid) {
+        val cell = cells[row * grid + col]
+        if (cell.ch == ' ') continue
+        val a = (cell.alpha * 255f).roundToInt().coerceIn(0, 255)
+        paint.color = if (cell.isRed) {
+          android.graphics.Color.argb(a, 0xCC, 0x15, 0x15)
+        } else {
+          android.graphics.Color.argb(a, 0xE8, 0xE8, 0xE8)
+        }
+        val cx = col * cellW + cellW * 0.5f
+        nc.drawText(cell.ch.toString(), cx, cy, paint)
+      }
+    }
+  }
+}
+
+private fun generateGlyphSignature(
+  title: String,
+  artist: String,
+  mediaAvailable: Boolean,
+): Array<GlyphCell> {
+  val input = "$title\u0000$artist"
+  var h = 2166136261u
+  for (c in input) {
+    h = h xor c.code.toUInt()
+    h *= 16777619u
+  }
+  var state = if (h == 0u) 1u else h
+  fun nextRand(): Float {
+    state = state * 1664525u + 1013904223u
+    return state.toDouble().div(4294967296.0).toFloat()
+  }
+
+  val cx = 0.25f + nextRand() * 0.5f
+  val cy = 0.28f + nextRand() * 0.44f
+  val radius = 0.19f + nextRand() * 0.15f
+  val angle = nextRand() * PI.toFloat()
+  val offset = nextRand() * 0.25f - 0.125f
+
+  val raw = FloatArray(1024)
+  val red = BooleanArray(1024)
+  for (row in 0 until 32) {
+    for (col in 0 until 32) {
+      val idx = row * 32 + col
+      val x = (col + 0.5f) / 32f
+      val y = (row + 0.5f) / 32f
+      val dx = x - cx
+      val dy = y - cy
+      val dist = sqrt(dx * dx + dy * dy)
+      val ring = exp(-abs(dist - radius) * 50f)
+      val inner = exp(-abs(dist - radius * 0.54f) * 60f) * 0.48f
+      val axis = exp(-abs((x - 0.5f) * cos(angle) + (y - 0.5f) * sin(angle) - offset) * 55f) * 0.70f
+      val sparkle = if (nextRand() > 0.95f) 0.24f else 0f
+      raw[idx] = if (mediaAvailable) (ring * 0.82f + inner + axis + sparkle).coerceIn(0f, 1f) else 0.025f
+      red[idx] = mediaAvailable && axis > 0.53f && dist < radius * 1.13f
+    }
+  }
+
+  val ramp = " .:;=+x*#%@"
+  return Array(1024) { idx ->
+    val row = idx / 32
+    val col = idx % 32
+    val tone = raw[idx].coerceIn(0f, 1f).toDouble().pow(0.72).toFloat()
+    var ch = ramp[(tone * (ramp.length - 1)).toInt().coerceIn(0, ramp.length - 1)]
+    val gx = raw[row * 32 + (col + 1).coerceAtMost(31)] - raw[row * 32 + (col - 1).coerceAtLeast(0)]
+    val gy = raw[(row + 1).coerceAtMost(31) * 32 + col] - raw[(row - 1).coerceAtLeast(0) * 32 + col]
+    if (tone in 0.16f..0.55f && sqrt(gx * gx + gy * gy) > 0.23f) {
+      ch = when {
+        abs(gx) > abs(gy) * 1.8f -> '|'
+        abs(gy) > abs(gx) * 1.8f -> '='
+        gx * gy > 0f -> '\\'
+        else -> '/'
+      }
+    }
+    GlyphCell(
+      ch = ch,
+      alpha = 0.24f + 0.76f * sqrt(tone),
+      isRed = red[idx],
+    )
+  }
+}
+
+private fun fmtMediaTime(secsInput: Double): String {
+  val total = floor(if (secsInput.isFinite() && secsInput >= 0.0) secsInput else 0.0).toLong()
+  val hours = total / 3600
+  val mins = (total / 60) % 60
+  val secs = total % 60
+  return if (hours > 0) {
+    String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+  } else {
+    String.format(Locale.US, "%02d:%02d", mins, secs)
+  }
+}
+
+@Composable
+private fun TsuTransportButton(
+  label: String,
+  enabled: Boolean,
+  primary: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = LocalLauncherStyle.current
+  val bg = when {
+    primary && enabled -> TsuAccent.copy(alpha = 0.22f)
+    primary -> Color(0xFF160B0B)
+    enabled -> Color(0xFF12100F)
+    else -> Color(0xFF0C0B0A)
+  }
+  val borderColor = when {
+    primary && enabled -> TsuAccent
+    enabled -> Color(0xFF6B5B51)
+    else -> TsuSubDivider
+  }
+  val textColor = when {
+    enabled -> TsuFg
+    else -> Color(0xFF665B55)
+  }
+  Box(
+    modifier = modifier
+      .height(38.dp)
+      .background(bg, RectangleShape)
+      .border(1.dp, borderColor, RectangleShape)
+      .clickable(enabled = enabled, onClick = onClick),
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      text = label,
+      color = textColor,
+      fontFamily = style.telemetryFontFamily,
+      fontSize = 10.5.sp,
+      letterSpacing = 1.2.sp,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+private fun CompactBadge(
+  text: String,
+  active: Boolean,
+  accentText: Color,
+  accentGraphic: Color,
+  muted: Color,
+) {
+  val style = LocalLauncherStyle.current
+  Box(
+    modifier = Modifier
+      .background(Color(0xD9050508), RectangleShape)
+      .border(0.8.dp, if (active) accentGraphic else muted.copy(alpha = 0.55f), RectangleShape)
+      .padding(horizontal = 5.dp, vertical = 2.dp),
+  ) {
+    Text(
+      text = text,
+      color = if (active) accentText else TextSilver,
+      fontFamily = style.telemetryFontFamily,
+      fontSize = 7.5.sp,
+      letterSpacing = 0.6.sp,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+private fun CompactBarMetric(
   label: String,
   value: String,
   fraction: Float,
@@ -785,7 +1142,7 @@ private fun DockBarMetric(
   muted: Color,
 ) {
   val style = LocalLauncherStyle.current
-  Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -794,20 +1151,21 @@ private fun DockBarMetric(
         text = label,
         color = accentText,
         fontFamily = style.telemetryFontFamily,
-        fontSize = 9.5.sp,
-        letterSpacing = 0.8.sp,
+        fontSize = 8.5.sp,
+        letterSpacing = 0.7.sp,
       )
       Text(
         text = value,
         color = TextPureWhite,
         fontFamily = style.telemetryFontFamily,
-        fontSize = 9.5.sp,
+        fontSize = 8.5.sp,
+        maxLines = 1,
       )
     }
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(5.dp)
+        .height(4.dp)
         .background(muted.copy(alpha = 0.25f), RectangleShape),
     ) {
       Box(
@@ -833,7 +1191,7 @@ private fun DockChip(
   val style = LocalLauncherStyle.current
   Box(
     modifier = modifier
-      .height(34.dp)
+      .height(30.dp)
       .background(if (enabled) Color(0xE60A0D12) else Color(0x99050505), RectangleShape)
       .border(
         width = 0.8.dp,
@@ -847,16 +1205,13 @@ private fun DockChip(
       text = label,
       color = if (enabled) accentText else TextSilver.copy(alpha = 0.45f),
       fontFamily = style.telemetryFontFamily,
-      fontSize = 9.5.sp,
-      letterSpacing = 0.8.sp,
+      fontSize = 8.5.sp,
+      letterSpacing = 0.6.sp,
       maxLines = 1,
     )
   }
 }
 
-/**
- * Sharp 0dp Stark HUD plate with obsidian fill, hairline keyline, and 4 asymmetric corner L-brackets.
- */
 private fun Modifier.starkDockPlate(
   accentGraphic: Color,
   muted: Color,
@@ -864,22 +1219,18 @@ private fun Modifier.starkDockPlate(
   .background(Color(0xEB050508), RectangleShape)
   .border(0.8.dp, muted.copy(alpha = 0.50f), RectangleShape)
   .drawBehind {
-    val lenH = 14.dp.toPx()
-    val lenV = 9.dp.toPx()
-    val sw = 1.6.dp.toPx()
+    val lenH = 12.dp.toPx()
+    val lenV = 8.dp.toPx()
+    val sw = 1.4.dp.toPx()
     val w = size.width
     val h = size.height
     val c = accentGraphic.copy(alpha = 0.90f)
-    // Top-left
     drawLine(c, Offset(0f, 0f), Offset(lenH, 0f), sw)
     drawLine(c, Offset(0f, 0f), Offset(0f, lenV), sw)
-    // Top-right
     drawLine(c, Offset(w, 0f), Offset(w - lenH, 0f), sw)
     drawLine(c, Offset(w, 0f), Offset(w, lenV), sw)
-    // Bottom-left
     drawLine(c, Offset(0f, h), Offset(lenH, h), sw)
     drawLine(c, Offset(0f, h), Offset(0f, h - lenV), sw)
-    // Bottom-right
     drawLine(c, Offset(w, h), Offset(w - lenH, h), sw)
     drawLine(c, Offset(w, h), Offset(w, h - lenV), sw)
   }

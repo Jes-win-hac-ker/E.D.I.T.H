@@ -20,6 +20,11 @@ data class DockMediaInfo(
   val status: String = "Stopped",
   val title: String = "",
   val artist: String = "",
+  val album: String = "",
+  val trackNumber: Int = 0,
+  val positionSecs: Double = 0.0,
+  val lengthSecs: Double = 0.0,
+  val canSeek: Boolean = false,
 )
 
 @Serializable
@@ -53,6 +58,7 @@ data class DockWorkstationStatus(
 private data class DockActionRequest(
   val action: String,
   val text: String? = null,
+  val positionSecs: Double? = null,
 )
 
 @Serializable
@@ -123,9 +129,15 @@ class DockBridgeClient(context: Context) {
     }
   }.getOrNull()
 
-  suspend fun sendAction(action: String, text: String? = null): Boolean = withContext(Dispatchers.IO) {
+  suspend fun sendAction(
+    action: String,
+    text: String? = null,
+    positionSecs: Double? = null,
+  ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
-      val payload = json.encodeToString(DockActionRequest(action = action, text = text))
+      val payload = json.encodeToString(
+        DockActionRequest(action = action, text = text, positionSecs = positionSecs),
+      )
       val req = Request.Builder()
         .url("${baseUrl()}/api/action")
         .post(payload.toRequestBody(JSON_MEDIA_TYPE))

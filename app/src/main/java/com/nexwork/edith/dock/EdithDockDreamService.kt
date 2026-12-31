@@ -141,6 +141,14 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
                 flashFeedback(if (ok) "CMD OK: ${action.uppercase()}" else "CMD FAILED")
               }
             },
+            onSeek = { secs ->
+              touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
+              syncTouchAndBrightness()
+              dreamScope?.launch {
+                val ok = client.sendAction("media_seek", positionSecs = secs)
+                if (!ok) flashFeedback("SEEK FAILED")
+              }
+            },
             onClipPush = {
               touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
               syncTouchAndBrightness()
