@@ -129,6 +129,7 @@ fun EdithDockScreen(
   onToggleManualDim: () -> Unit,
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
+  onSetVolume: (Int) -> Unit,
   onClipPush: () -> Unit,
   onExit: () -> Unit,
 ) {
@@ -203,8 +204,6 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
-            onAction = onAction,
-            onClipPush = onClipPush,
             onExit = onExit,
             modifier = Modifier
               .weight(0.38f)
@@ -214,6 +213,7 @@ fun EdithDockScreen(
             modifier = Modifier
               .weight(0.62f)
               .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             TsugumoriMediaHeroCard(
               workstation = state.workstation,
@@ -224,7 +224,16 @@ fun EdithDockScreen(
                 .fillMaxWidth()
                 .wrapContentHeight(),
             )
-            Spacer(modifier = Modifier.weight(1f))
+            DockVolumeAndMacroPanel(
+              workstation = state.workstation,
+              touchUnlocked = state.touchUnlocked,
+              onAction = onAction,
+              onSetVolume = onSetVolume,
+              onClipPush = onClipPush,
+              modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            )
           }
         }
       } else {
@@ -242,8 +251,6 @@ fun EdithDockScreen(
             muted = muted,
             onLockTouch = onLockTouch,
             onToggleManualDim = onToggleManualDim,
-            onAction = onAction,
-            onClipPush = onClipPush,
             onExit = onExit,
             modifier = Modifier.fillMaxWidth(),
           )
@@ -255,6 +262,14 @@ fun EdithDockScreen(
             modifier = Modifier
               .fillMaxWidth()
               .wrapContentHeight(),
+          )
+          DockVolumeAndMacroPanel(
+            workstation = state.workstation,
+            touchUnlocked = state.touchUnlocked,
+            onAction = onAction,
+            onSetVolume = onSetVolume,
+            onClipPush = onClipPush,
+            modifier = Modifier.fillMaxWidth(),
           )
         }
       }
@@ -286,8 +301,6 @@ private fun DockLeftCompactColumn(
   muted: Color,
   onLockTouch: () -> Unit,
   onToggleManualDim: () -> Unit,
-  onAction: (String) -> Unit,
-  onClipPush: () -> Unit,
   onExit: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -405,13 +418,14 @@ private fun DockLeftCompactColumn(
             fontSize = 12.sp,
             letterSpacing = 0.8.sp,
           )
-          val volStr = if (ws.volumePercent != null) {
-            if (ws.volumeMuted) "VOL MUTED" else "VOL ${ws.volumePercent}%"
+          val powerStr = if (ws.batteryPercent != null) {
+            val tag = if (ws.acOnline == true) "AC" else "BAT"
+            "$tag ${ws.batteryPercent}%"
           } else {
-            "VOL --"
+            "KDE LINK"
           }
           Text(
-            text = volStr,
+            text = powerStr,
             color = TextSilver,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
@@ -475,7 +489,7 @@ private fun DockLeftCompactColumn(
       }
     }
 
-    // 3. Feedback / Unread + 2-Row Large Action Chips
+    // 3. Feedback / Unread + Compact Dock Controls Row
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
       if (ws != null) {
         Text(
@@ -493,56 +507,6 @@ private fun DockLeftCompactColumn(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        DockChip(
-          label = "LOCK",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("lock_pc") },
-          modifier = Modifier.weight(1f),
-        )
-        DockChip(
-          label = "V-",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("vol_down") },
-          modifier = Modifier.weight(1f),
-        )
-        DockChip(
-          label = "V+",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("vol_up") },
-          modifier = Modifier.weight(1f),
-        )
-        DockChip(
-          label = "MUTE",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = { onAction("vol_mute") },
-          modifier = Modifier.weight(1f),
-        )
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-      ) {
-        DockChip(
-          label = "CLIP",
-          enabled = state.touchUnlocked && ws != null,
-          accentText = accentText,
-          accentGraphic = accentGraphic,
-          muted = muted,
-          onClick = onClipPush,
-          modifier = Modifier.weight(1f),
-        )
         val dimLabel = when (state.manualDimOverride) {
           true -> "AUTO"
           false -> "DIM"
@@ -972,6 +936,251 @@ private fun TsugumoriMediaHeroCard(
               .background(if (canSeek) TsuFg else Color(0xFF665B55), RectangleShape),
           )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DockVolumeAndMacroPanel(
+  workstation: DockWorkstationStatus?,
+  touchUnlocked: Boolean,
+  onAction: (String) -> Unit,
+  onSetVolume: (Int) -> Unit,
+  onClipPush: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = LocalLauncherStyle.current
+  val connected = workstation != null
+  val serverVol = (workstation?.volumePercent ?: 0).coerceIn(0, 100)
+  val isMuted = workstation?.volumeMuted == true
+  var displayVol by remember { mutableIntStateOf(serverVol) }
+  var isScrubbing by remember { mutableStateOf(false) }
+
+  LaunchedEffect(serverVol) {
+    if (!isScrubbing) {
+      displayVol = serverVol
+    }
+  }
+
+  val volFrac = (displayVol / 100f).coerceIn(0f, 1f)
+  val controlsEnabled = touchUnlocked && connected
+
+  Box(
+    modifier = modifier
+      .background(TsuSurface, RectangleShape)
+      .border(1.dp, TsuOuterBorder, RectangleShape)
+      .drawBehind {
+        val len = 11.dp.toPx()
+        val sw = 1.dp.toPx()
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(len, 0f), sw)
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(0f, len), sw)
+        drawLine(TsuAccent, Offset(size.width - len, size.height), Offset(size.width, size.height), sw)
+        drawLine(TsuAccent, Offset(size.width, size.height - len), Offset(size.width, size.height), sw)
+      }
+      .padding(1.dp),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 14.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+      // Top half: Wide 21-tick interactive volume ruler
+      Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "VOL //",
+              color = TsuLabel,
+              fontFamily = style.telemetryFontFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              letterSpacing = 1.0.sp,
+            )
+            Text(
+              text = if (!connected) "--" else if (isMuted) "MUTED" else "${displayVol}%",
+              color = if (isMuted) TsuAccent else TsuFg,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              fontSize = 16.sp,
+            )
+          }
+          Box(
+            modifier = Modifier
+              .height(28.dp)
+              .background(
+                if (isMuted && controlsEnabled) TsuAccent.copy(alpha = 0.20f) else Color(0xFF12100F),
+                RectangleShape,
+              )
+              .border(
+                1.dp,
+                when {
+                  isMuted && controlsEnabled -> TsuAccent
+                  controlsEnabled -> Color(0xFF6B5B51)
+                  else -> TsuSubDivider
+                },
+                RectangleShape,
+              )
+              .clickable(enabled = controlsEnabled) { onAction("vol_mute") }
+              .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = if (isMuted) "UNMUTE" else "MUTE",
+              color = if (controlsEnabled) TsuFg else Color(0xFF665B55),
+              fontFamily = style.telemetryFontFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              letterSpacing = 0.9.sp,
+              maxLines = 1,
+            )
+          }
+        }
+
+        // 21-tick precision ruler
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .drawBehind {
+              val ticks = 21
+              val sw = 1.5.dp.toPx()
+              for (i in 0 until ticks) {
+                val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
+                val major = i % 5 == 0
+                val h = if (major) 8.dp.toPx() else 4.dp.toPx()
+                val c = if (major) TsuTickMajor else TsuTickMinor
+                drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
+              }
+            },
+        )
+
+        // Interactive volume scrubber
+        BoxWithConstraints(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .pointerInput(controlsEnabled) {
+              if (!controlsEnabled) return@pointerInput
+              detectTapGestures { offset ->
+                val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val target = (frac * 100f).roundToInt().coerceIn(0, 100)
+                displayVol = target
+                onSetVolume(target)
+              }
+            }
+            .pointerInput(controlsEnabled) {
+              if (!controlsEnabled) return@pointerInput
+              detectHorizontalDragGestures(
+                onDragStart = { offset ->
+                  isScrubbing = true
+                  val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                  displayVol = (frac * 100f).roundToInt().coerceIn(0, 100)
+                },
+                onDragEnd = {
+                  isScrubbing = false
+                  onSetVolume(displayVol.coerceIn(0, 100))
+                },
+                onDragCancel = { isScrubbing = false },
+                onHorizontalDrag = { change, _ ->
+                  change.consume()
+                  val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                  displayVol = (frac * 100f).roundToInt().coerceIn(0, 100)
+                },
+              )
+            },
+          contentAlignment = Alignment.CenterStart,
+        ) {
+          val maxW = maxWidth
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(4.dp)
+              .background(TsuSeekTrack, RectangleShape),
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(volFrac)
+                .fillMaxHeight()
+                .background(if (isMuted) TsuPipIdle else TsuAccent, RectangleShape),
+            )
+          }
+          val handleOffset = (maxW - 6.dp) * volFrac
+          Box(
+            modifier = Modifier
+              .offset(x = handleOffset)
+              .width(6.dp)
+              .height(16.dp)
+              .background(if (connected) TsuFg else Color(0xFF665B55), RectangleShape),
+          )
+        }
+      }
+
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(1.dp)
+          .background(TsuLineColor, RectangleShape),
+      )
+
+      // Bottom half: PC Macro Deck Row
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        TsuTransportButton(
+          label = "LOCK",
+          enabled = controlsEnabled,
+          primary = false,
+          onClick = { onAction("lock_pc") },
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp),
+        )
+        TsuTransportButton(
+          label = "SLEEP",
+          enabled = controlsEnabled,
+          primary = false,
+          onClick = { onAction("sleep_pc") },
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp),
+        )
+        TsuTransportButton(
+          label = "CLIP",
+          enabled = controlsEnabled,
+          primary = false,
+          onClick = onClipPush,
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp),
+        )
+        TsuTransportButton(
+          label = "SHOT",
+          enabled = controlsEnabled,
+          primary = false,
+          onClick = { onAction("screenshot_pc") },
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp),
+        )
+        TsuTransportButton(
+          label = "TERM",
+          enabled = controlsEnabled,
+          primary = false,
+          onClick = { onAction("open_terminal") },
+          modifier = Modifier
+            .weight(1f)
+            .height(38.dp),
+        )
       }
     }
   }

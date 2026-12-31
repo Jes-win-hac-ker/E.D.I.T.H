@@ -59,6 +59,7 @@ private data class DockActionRequest(
   val action: String,
   val text: String? = null,
   val positionSecs: Double? = null,
+  val volumePercent: Int? = null,
 )
 
 @Serializable
@@ -133,10 +134,16 @@ class DockBridgeClient(context: Context) {
     action: String,
     text: String? = null,
     positionSecs: Double? = null,
+    volumePercent: Int? = null,
   ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
       val payload = json.encodeToString(
-        DockActionRequest(action = action, text = text, positionSecs = positionSecs),
+        DockActionRequest(
+          action = action,
+          text = text,
+          positionSecs = positionSecs,
+          volumePercent = volumePercent,
+        ),
       )
       val req = Request.Builder()
         .url("${baseUrl()}/api/action")

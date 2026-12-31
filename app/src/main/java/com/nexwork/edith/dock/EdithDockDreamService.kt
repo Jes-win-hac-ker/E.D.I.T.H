@@ -154,6 +154,17 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
                 if (!ok) flashFeedback("SEEK FAILED")
               }
             },
+            onSetVolume = { pct ->
+              touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
+              syncTouchAndBrightness()
+              uiState.workstation?.let { ws ->
+                uiState = uiState.copy(workstation = ws.copy(volumePercent = pct))
+              }
+              dreamScope?.launch {
+                val ok = client.sendAction("vol_set", volumePercent = pct)
+                if (!ok) flashFeedback("VOL SET FAILED")
+              }
+            },
             onClipPush = {
               touchGuard.onUserInteraction(SystemClock.elapsedRealtime())
               syncTouchAndBrightness()
