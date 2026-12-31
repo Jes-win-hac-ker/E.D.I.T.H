@@ -50,12 +50,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +65,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -93,9 +91,10 @@ private val TsuTickMajor = Color(0xFF85715F)
 private val TsuTickMinor = Color(0xFF514239)
 private val TsuSeekTrack = Color(0xFF483B34)
 
-// Exact Hyprland Quickshell LoqDashboard.qml AsciiBar tokens
+// Exact Hyprland Quickshell LoqDashboard.qml Braille / Ascii tokens
 private val LoqBrightText = Color(0xFFE8E8E8)
 private val LoqCrimson = Color(0xFFCC1515)
+private val LoqAlertRed = Color(0xFFF04848)
 private val LoqFaintBracket = Color(0xFF4D4D4D)
 private val LoqEmptyCell = Color(0xFF333333)
 private val LoqDimText = Color(0xFF8C8C8C)
@@ -432,28 +431,28 @@ private fun DockLeftCompactColumn(
             fontSize = 12.sp,
           )
         }
-        LoqAsciiBarMetric(
+        LoqBrailleGraphMetric(
           label = "CPU",
           value = "${ws.cpuPercent}%",
-          fraction = (ws.cpuPercent / 100f).coerceIn(0f, 1f),
-          fillColor = LoqBrightText,
+          history = ws.cpuHistory.ifEmpty { listOf(ws.cpuPercent) },
+          fillColor = if (ws.cpuPercent > 85) LoqAlertRed else LoqBrightText,
         )
         val ramFrac = if (ws.ramUsedGb != null && ws.ramTotalGb != null && ws.ramTotalGb > 0.0) {
           (ws.ramUsedGb / ws.ramTotalGb).toFloat().coerceIn(0f, 1f)
         } else {
           0f
         }
+        val ramPct = (ramFrac * 100f).roundToInt()
         val ramLabel = if (ws.ramUsedGb != null && ws.ramTotalGb != null) {
-          val pct = (ramFrac * 100f).roundToInt()
-          "${String.format(Locale.US, "%.1f", ws.ramUsedGb)}/${String.format(Locale.US, "%.1f", ws.ramTotalGb)}G [$pct%]"
+          "${String.format(Locale.US, "%.1f", ws.ramUsedGb)}/${String.format(Locale.US, "%.1f", ws.ramTotalGb)}G [$ramPct%]"
         } else {
           "--"
         }
-        LoqAsciiBarMetric(
+        LoqBrailleGraphMetric(
           label = "RAM",
           value = ramLabel,
-          fraction = ramFrac,
-          fillColor = LoqBrightText,
+          history = ws.ramHistory.ifEmpty { listOf(ramPct) },
+          fillColor = if (ramPct > 85) LoqAlertRed else LoqBrightText,
         )
         val gpuPct = ws.gpuPercent ?: 0
         val gpuLabel = buildString {
@@ -463,10 +462,10 @@ private fun DockLeftCompactColumn(
             append(" ${String.format(Locale.US, "%.1f", ws.vramUsedGb)}/${String.format(Locale.US, "%.0f", ws.vramTotalGb)}G")
           }
         }
-        LoqAsciiBarMetric(
+        LoqBrailleGraphMetric(
           label = "GPU",
           value = gpuLabel,
-          fraction = (gpuPct / 100f).coerceIn(0f, 1f),
+          history = ws.gpuHistory.ifEmpty { listOf(gpuPct) },
           fillColor = LoqCrimson,
         )
       } else {
@@ -1384,14 +1383,50 @@ private fun CompactBadge(
 }
 
 /**
- * Exact Hyprland Quickshell `LoqDashboard.qml` `AsciiBar` bracketed block/shade meter
- * (`[████████▓░░░░░░]`) with dotted-leader header row (`CPU .......... 12%`).
+ * Exact Hyprland Quickshell `LoqDashboard.qml` `brailleRow` waveform encoder.
+ * Encodes 2 time samples per Braille cell (`U+2800`..`U+28FF`) across `totalRows * 4` vertical dot levels.
+ */
+internal fun buildBrailleRow(
+  history: List<Int>,
+  maxCols: Int,
+  rowIdx: Int,
+  totalRows: Int = 2,
+): String {
+  val lBits = intArrayOf(0x00, 0x40, 0x44, 0x46, 0x47)
+  val rBits = intArrayOf(0x00, 0x80, 0xA0, 0xB0, 0xB8)
+  val cols = maxCols.coerceAtLeast(1)
+  val totalSamples = cols * 2
+  val tail = history.takeLast(totalSamples)
+  val padCount = (totalSamples - tail.size).coerceAtLeast(0)
+  val vals = IntArray(totalSamples) { i ->
+    if (i < padCount) -1 else tail[i - padCount].coerceIn(0, 100)
+  }
+  val maxLevel = totalRows * 4
+  val rowMin = (totalRows - 1 - rowIdx) * 4
+  val sb = StringBuilder(cols)
+  var i = 0
+  while (i < vals.size) {
+    val vL = vals[i]
+    val vR = vals[i + 1]
+    val lvlL = if (vL < 0) 1 else ceil(vL / 100.0 * maxLevel).toInt().coerceIn(1, maxLevel)
+    val lvlR = if (vR < 0) 1 else ceil(vR / 100.0 * maxLevel).toInt().coerceIn(1, maxLevel)
+    val hL = (lvlL - rowMin).coerceIn(0, 4)
+    val hR = (lvlR - rowMin).coerceIn(0, 4)
+    sb.append(Char(0x2800 or lBits[hL] or rBits[hR]))
+    i += 2
+  }
+  return sb.toString()
+}
+
+/**
+ * Exact Hyprland Quickshell `LoqDashboard.qml` 2-row high-resolution Braille dot waveform
+ * with dotted-leader header row (`CPU .......... 48%`).
  */
 @Composable
-private fun LoqAsciiBarMetric(
+private fun LoqBrailleGraphMetric(
   label: String,
   value: String,
-  fraction: Float,
+  history: List<Int>,
   fillColor: Color,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1428,35 +1463,38 @@ private fun LoqAsciiBarMetric(
         maxLines = 1,
       )
     }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-      val totalCells = ((maxWidth.value / 7.8f).toInt() - 2).coerceIn(10, 28)
-      val filled = (fraction.coerceIn(0f, 1f) * totalCells).roundToInt().coerceIn(0, totalCells)
-      val hasCap = filled in 1 until totalCells
-      val filledText = when {
-        filled == 0 -> ""
-        hasCap -> "\u2588".repeat(filled - 1) + "\u2593"
-        else -> "\u2588".repeat(filled)
-      }
-      val emptyText = "\u2591".repeat((totalCells - filled).coerceAtLeast(0))
-      val barString = buildAnnotatedString {
-        withStyle(SpanStyle(color = LoqFaintBracket)) { append('[') }
-        if (filledText.isNotEmpty()) {
-          withStyle(SpanStyle(color = fillColor)) { append(filledText) }
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .background(Color(0xFF070709), RectangleShape)
+        .border(0.6.dp, LoqFaintBracket.copy(alpha = 0.45f), RectangleShape)
+        .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val maxCols = ((maxWidth.value / 7.8f).toInt()).coerceIn(12, 36)
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+          Text(
+            text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = 0, totalRows = 2),
+            color = fillColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+          )
+          Text(
+            text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = 1, totalRows = 2),
+            color = fillColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+          )
         }
-        if (emptyText.isNotEmpty()) {
-          withStyle(SpanStyle(color = LoqEmptyCell)) { append(emptyText) }
-        }
-        withStyle(SpanStyle(color = LoqFaintBracket)) { append(']') }
       }
-      Text(
-        text = barString,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 13.sp,
-        lineHeight = 14.sp,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
-      )
     }
   }
 }

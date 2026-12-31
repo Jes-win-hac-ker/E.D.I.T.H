@@ -115,4 +115,21 @@ class DockPostureAndTouchGuardTest {
     guard.lock()
     assertFalse(guard.isUnlocked(51_001L))
   }
+
+  @Test
+  fun buildBrailleRow_padsEmptyBaselineAndRendersFullPeak() {
+    val cols = 6
+    val emptyTop = buildBrailleRow(emptyList(), maxCols = cols, rowIdx = 0, totalRows = 2)
+    val emptyBottom = buildBrailleRow(emptyList(), maxCols = cols, rowIdx = 1, totalRows = 2)
+    assertEquals(cols, emptyTop.length)
+    assertEquals(cols, emptyBottom.length)
+    assertEquals("\u2800".repeat(cols), emptyTop)
+    assertEquals("\u28C0".repeat(cols), emptyBottom)
+
+    val full = List(cols * 2) { 100 }
+    val fullTop = buildBrailleRow(full, maxCols = cols, rowIdx = 0, totalRows = 2)
+    val fullBottom = buildBrailleRow(full, maxCols = cols, rowIdx = 1, totalRows = 2)
+    assertEquals("\u28FF".repeat(cols), fullTop)
+    assertEquals("\u28FF".repeat(cols), fullBottom)
+  }
 }
