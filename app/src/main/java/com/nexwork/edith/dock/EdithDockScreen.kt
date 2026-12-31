@@ -316,39 +316,24 @@ private fun DockLeftCompactColumn(
       .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    // 1. Bold Desk-Readable Clock + Date
+    // 1. Full-Width Hero Clock + Compact Status Header
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
+        Text(
+          text = dateStr,
+          color = TextSilver,
+          fontFamily = style.telemetryFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp,
+          letterSpacing = 1.0.sp,
+        )
         Row(
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = timeStr,
-            color = TextPureWhite,
-            fontFamily = style.fontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 76.sp,
-            lineHeight = 70.sp,
-            maxLines = 1,
-            softWrap = false,
-          )
-          Text(
-            text = secStr,
-            color = accentText,
-            fontFamily = style.telemetryFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            modifier = Modifier.padding(bottom = 8.dp),
-          )
-        }
-        Column(
-          horizontalAlignment = Alignment.End,
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
           CompactBadge(
             text = postureTag,
@@ -370,23 +355,47 @@ private fun DockLeftCompactColumn(
       }
       Row(
         modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = timeStr,
+          color = TextPureWhite,
+          fontFamily = style.fontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 102.sp,
+          lineHeight = 92.sp,
+          letterSpacing = (-2).sp,
+          maxLines = 1,
+          softWrap = false,
+        )
+        Text(
+          text = secStr,
+          color = accentText,
+          fontFamily = style.telemetryFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 26.sp,
+          modifier = Modifier.padding(bottom = 10.dp),
+        )
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = dateStr,
-          color = TextSilver,
-          fontFamily = style.telemetryFontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = 15.sp,
-          letterSpacing = 1.0.sp,
-        )
-        Text(
-          text = "$chargeShort ${state.phoneBatteryPercent}%  ${if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"}",
+          text = "$chargeShort ${state.phoneBatteryPercent}%",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
           fontSize = 14.sp,
+        )
+        Text(
+          text = if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C",
+          color = TextSilver,
+          fontFamily = style.telemetryFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
         )
       }
     }
