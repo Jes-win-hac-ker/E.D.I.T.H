@@ -1,11 +1,10 @@
 package com.nexwork.edith.dock
 
+import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -36,6 +35,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,13 +60,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexwork.edith.theme.LocalLauncherStyle
@@ -134,8 +134,6 @@ private val PIXEL_SHIFT_STEPS = listOf(
   2 to -6,
 )
 
-private val HeroFooterHeight = 58.dp
-
 @Composable
 fun EdithDockScreen(
   state: DockUiState,
@@ -169,21 +167,12 @@ fun EdithDockScreen(
     (state.manualDimOverride == null && state.posture == DockPosture.FLAT && !state.touchUnlocked)
   val contentAlpha by animateFloatAsState(
     targetValue = if (isDimmed) 0.50f else 1.0f,
-    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+    animationSpec = tween(durationMillis = 360),
     label = "dockDimAlpha",
   )
 
   val (shiftX, shiftY) = PIXEL_SHIFT_STEPS[shiftIndex]
-  val animatedShiftX by animateFloatAsState(
-    targetValue = shiftX.toFloat(),
-    animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-    label = "dockShiftX",
-  )
-  val animatedShiftY by animateFloatAsState(
-    targetValue = shiftY.toFloat(),
-    animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-    label = "dockShiftY",
-  )
+  val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
   val mediaPlaying = state.workstation?.media?.status == "Playing"
   var manualHeroPage by remember { mutableStateOf<Int?>(null) }
@@ -213,23 +202,18 @@ fun EdithDockScreen(
       .fillMaxSize()
       .background(bgBrush),
   ) {
-    BoxWithConstraints(
+    Box(
       modifier = Modifier
         .fillMaxSize()
         .displayCutoutPadding()
-        .graphicsLayer {
-          translationX = animatedShiftX.dp.toPx()
-          translationY = animatedShiftY.dp.toPx()
-        }
-        .padding(horizontal = 10.dp, vertical = 8.dp)
+        .offset { IntOffset(shiftX.dp.roundToPx(), shiftY.dp.roundToPx()) }
+        .padding(horizontal = 8.dp, vertical = 6.dp)
         .alpha(contentAlpha),
     ) {
-      val isLandscape = maxWidth > maxHeight
-      val heroBodyHeight = 144.dp
       if (isLandscape) {
         Row(
           modifier = Modifier.fillMaxSize(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DockLeftCompactColumn(
             timeStr = timeStr,
@@ -239,7 +223,6 @@ fun EdithDockScreen(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
-            fillHeight = true,
             modifier = Modifier
               .weight(0.38f)
               .fillMaxHeight(),
@@ -248,7 +231,7 @@ fun EdithDockScreen(
             modifier = Modifier
               .weight(0.62f)
               .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             DockHeroSwitcher(
               activePage = activeHeroPage,
@@ -259,8 +242,9 @@ fun EdithDockScreen(
               onSeek = onSeek,
               onStepPage = stepHeroPage,
               onTogglePage = toggleHeroPage,
-              bodyHeight = heroBodyHeight,
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(),
             )
             DockVolumeAndMacroPanel(
               workstation = state.workstation,
@@ -277,7 +261,7 @@ fun EdithDockScreen(
       } else {
         Column(
           modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           DockLeftCompactColumn(
             timeStr = timeStr,
@@ -287,10 +271,7 @@ fun EdithDockScreen(
             accentText = accentText,
             accentGraphic = accentGraphic,
             muted = muted,
-            fillHeight = true,
-            modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f),
+            modifier = Modifier.fillMaxWidth(),
           )
           DockHeroSwitcher(
             activePage = activeHeroPage,
@@ -301,8 +282,9 @@ fun EdithDockScreen(
             onSeek = onSeek,
             onStepPage = stepHeroPage,
             onTogglePage = toggleHeroPage,
-            bodyHeight = heroBodyHeight,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .wrapContentHeight(),
           )
           DockVolumeAndMacroPanel(
             workstation = state.workstation,
@@ -310,9 +292,7 @@ fun EdithDockScreen(
             onAction = onAction,
             onSetVolume = onSetVolume,
             onClipPush = onClipPush,
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(168.dp),
+            modifier = Modifier.fillMaxWidth(),
           )
         }
       }
@@ -365,21 +345,19 @@ private fun DockLeftCompactColumn(
   accentText: Color,
   accentGraphic: Color,
   muted: Color,
-  fillHeight: Boolean,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
   val ws = state.workstation
   val chargeShort = if (state.phoneCharging) "CHG" else "BAT"
-  val tempStr = if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"
 
   Column(
     modifier = modifier
       .starkDockPlate(accentGraphic = accentGraphic, muted = muted)
       .padding(10.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    // 1. Clock + Date/Charge Header
+    // 1. Full-Width Hero Clock + Date/Charge Header
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -391,49 +369,41 @@ private fun DockLeftCompactColumn(
           color = TextSilver,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
-          letterSpacing = 0.9.sp,
-          maxLines = 1,
+          fontSize = 14.sp,
+          letterSpacing = 1.0.sp,
         )
         Text(
-          text = "$chargeShort ${state.phoneBatteryPercent}%  $tempStr",
+          text = "$chargeShort ${state.phoneBatteryPercent}%  ${if (state.phoneTempC > 0f) "${state.phoneTempC.roundToInt()}C" else "--C"}",
           color = accentText,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 12.5.sp,
-          maxLines = 1,
+          fontSize = 13.sp,
         )
       }
-      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val clockSp = (maxWidth.value / 3.6f).coerceIn(48f, 94f).sp
-        val secSp = (clockSp.value * 0.28f).coerceIn(16f, 26f).sp
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = timeStr,
-            color = TextPureWhite,
-            fontFamily = style.fontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = clockSp,
-            lineHeight = (clockSp.value * 0.90f).sp,
-            letterSpacing = (-1.5).sp,
-            maxLines = 1,
-            softWrap = false,
-          )
-          Text(
-            text = secStr,
-            color = accentText,
-            fontFamily = style.telemetryFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = secSp,
-            lineHeight = (secSp.value * 1.05f).sp,
-            maxLines = 1,
-            modifier = Modifier.padding(bottom = (clockSp.value * 0.10f).dp),
-          )
-        }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = timeStr,
+          color = TextPureWhite,
+          fontFamily = style.fontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 102.sp,
+          lineHeight = 92.sp,
+          letterSpacing = (-2).sp,
+          maxLines = 1,
+          softWrap = false,
+        )
+        Text(
+          text = secStr,
+          color = accentText,
+          fontFamily = style.telemetryFontFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = 26.sp,
+          modifier = Modifier.padding(bottom = 10.dp),
+        )
       }
     }
 
@@ -442,104 +412,101 @@ private fun DockLeftCompactColumn(
       modifier = Modifier
         .fillMaxWidth()
         .height(1.dp)
-        .background(muted.copy(alpha = 0.45f), RectangleShape),
+        .background(muted.copy(alpha = 0.50f), RectangleShape),
     )
 
-    // 2. Telemetry (CPU / RAM / GPU Braille graphs; stable layout in connected & standalone modes)
+    // 2. Bold Workstation Telemetry (fills remaining left column equally)
     Column(
-      modifier = if (fillHeight) Modifier.weight(1f) else Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(if (fillHeight) 6.dp else 8.dp),
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = ws?.hostname?.takeIf { it.isNotBlank() }?.uppercase(Locale.getDefault()) ?: "LOCAL",
-          color = accentText,
-          fontFamily = style.telemetryFontFamily,
-          fontWeight = FontWeight.Bold,
-          fontSize = 11.5.sp,
-          letterSpacing = 0.8.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false),
-        )
-        val powerStr = if (ws != null) {
-          if (ws.batteryPercent != null) {
+      if (ws != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "ARCH // ${ws.hostname.uppercase(Locale.getDefault())}",
+            color = accentText,
+            fontFamily = style.telemetryFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            letterSpacing = 0.8.sp,
+          )
+          val powerStr = if (ws.batteryPercent != null) {
             val tag = if (ws.acOnline == true) "AC" else "BAT"
             "$tag ${ws.batteryPercent}%"
           } else {
-            "LINKED"
+            "KDE LINK"
           }
-        } else {
-          "${state.unreadNotifications} NOTIF"
+          Text(
+            text = state.statusFeedback ?: powerStr,
+            color = TextSilver,
+            fontFamily = style.telemetryFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
+        LoqBrailleGraphMetric(
+          label = "CPU",
+          value = "${ws.cpuPercent}%",
+          history = ws.cpuHistory.ifEmpty { listOf(ws.cpuPercent) },
+          fillColor = if (ws.cpuPercent > 85) LoqAlertRed else LoqBrightText,
+          modifier = Modifier.weight(1f),
+        )
+        val ramFrac = if (ws.ramUsedGb != null && ws.ramTotalGb != null && ws.ramTotalGb > 0.0) {
+          (ws.ramUsedGb / ws.ramTotalGb).toFloat().coerceIn(0f, 1f)
+        } else {
+          0f
+        }
+        val ramPct = (ramFrac * 100f).roundToInt()
+        val ramLabel = if (ws.ramUsedGb != null && ws.ramTotalGb != null) {
+          "${String.format(Locale.US, "%.1f", ws.ramUsedGb)}/${String.format(Locale.US, "%.1f", ws.ramTotalGb)}G [$ramPct%]"
+        } else {
+          "--"
+        }
+        LoqBrailleGraphMetric(
+          label = "RAM",
+          value = ramLabel,
+          history = ws.ramHistory.ifEmpty { listOf(ramPct) },
+          fillColor = if (ramPct > 85) LoqAlertRed else LoqBrightText,
+          modifier = Modifier.weight(1f),
+        )
+        val gpuPct = ws.gpuPercent ?: 0
+        val gpuLabel = buildString {
+          append(if (ws.gpuPercent != null) "$gpuPct%" else "--")
+          if (ws.gpuTempC != null) append(" ${ws.gpuTempC}C")
+          if (ws.vramUsedGb != null && ws.vramTotalGb != null) {
+            append(" ${String.format(Locale.US, "%.1f", ws.vramUsedGb)}/${String.format(Locale.US, "%.0f", ws.vramTotalGb)}G")
+          }
+        }
+        LoqBrailleGraphMetric(
+          label = "GPU",
+          value = gpuLabel,
+          history = ws.gpuHistory.ifEmpty { listOf(gpuPct) },
+          fillColor = LoqCrimson,
+          modifier = Modifier.weight(1f),
+        )
+      } else {
         Text(
-          text = state.statusFeedback ?: powerStr,
-          color = TextSilver,
+          text = "STANDALONE MODE",
+          color = accentText,
           fontFamily = style.telemetryFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 11.5.sp,
+          fontSize = 13.sp,
+          letterSpacing = 0.9.sp,
+        )
+        Text(
+          text = state.statusFeedback ?: "${state.unreadNotifications} UNREAD NOTIF",
+          color = TextSilver,
+          fontFamily = style.telemetryFontFamily,
+          fontSize = 12.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
       }
-
-      val metricMod = if (fillHeight) Modifier.weight(1f) else Modifier.fillMaxWidth()
-
-      val cpuPct = ws?.cpuPercent ?: 0
-      LoqBrailleGraphMetric(
-        label = "CPU",
-        value = if (ws != null) "$cpuPct%" else "--",
-        history = ws?.cpuHistory?.ifEmpty { listOf(cpuPct) }.orEmpty(),
-        fillColor = if (ws == null) LoqEmptyCell else if (cpuPct > 85) LoqAlertRed else LoqBrightText,
-        fillHeight = fillHeight,
-        modifier = metricMod,
-      )
-
-      val ramUsed = ws?.ramUsedGb
-      val ramTotal = ws?.ramTotalGb
-      val ramFrac = if (ramUsed != null && ramTotal != null && ramTotal > 0.0) {
-        (ramUsed / ramTotal).toFloat().coerceIn(0f, 1f)
-      } else {
-        0f
-      }
-      val ramPct = (ramFrac * 100f).roundToInt()
-      val ramLabel = if (ramUsed != null && ramTotal != null) {
-        "${String.format(Locale.US, "%.1f", ramUsed)}/${String.format(Locale.US, "%.1f", ramTotal)}G [$ramPct%]"
-      } else {
-        "--"
-      }
-      LoqBrailleGraphMetric(
-        label = "RAM",
-        value = ramLabel,
-        history = ws?.ramHistory?.ifEmpty { listOf(ramPct) }.orEmpty(),
-        fillColor = if (ws == null) LoqEmptyCell else if (ramPct > 85) LoqAlertRed else LoqBrightText,
-        fillHeight = fillHeight,
-        modifier = metricMod,
-      )
-
-      val gpuPct = ws?.gpuPercent
-      val gpuTemp = ws?.gpuTempC
-      val vramUsed = ws?.vramUsedGb
-      val vramTotal = ws?.vramTotalGb
-      val gpuLabel = buildString {
-        append(if (gpuPct != null) "$gpuPct%" else "--")
-        if (gpuTemp != null) append(" ${gpuTemp}C")
-        if (vramUsed != null && vramTotal != null) {
-          append(" ${String.format(Locale.US, "%.1f", vramUsed)}/${String.format(Locale.US, "%.0f", vramTotal)}G")
-        }
-      }
-      LoqBrailleGraphMetric(
-        label = "GPU",
-        value = gpuLabel,
-        history = ws?.gpuHistory?.ifEmpty { listOf(gpuPct ?: 0) }.orEmpty(),
-        fillColor = if (ws == null) LoqEmptyCell else LoqCrimson,
-        fillHeight = fillHeight,
-        modifier = metricMod,
-      )
     }
   }
 }
@@ -564,21 +531,17 @@ private fun DockHeroSwitcher(
   onSeek: (Double) -> Unit,
   onStepPage: (Int) -> Unit,
   onTogglePage: () -> Unit,
-  bodyHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
-  val heroHeight = bodyHeight + HeroFooterHeight + 2.dp
   AnimatedContent(
     targetState = activePage,
     transitionSpec = {
       val dir = if (targetState > initialState) 1 else -1
-      (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { w -> dir * w / 6 } +
-        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-        (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { w -> -dir * w / 6 } +
-          fadeOut(tween(180, easing = FastOutSlowInEasing)))
+      (slideInHorizontally(tween(220)) { w -> dir * w / 3 } + fadeIn(tween(200))) togetherWith
+        (slideOutHorizontally(tween(220)) { w -> -dir * w / 3 } + fadeOut(tween(180)))
     },
     label = "dockHeroSwitcher",
-    modifier = modifier.height(heroHeight),
+    modifier = modifier,
   ) { page ->
     when (page) {
       0 -> TsugumoriMediaHeroCard(
@@ -587,30 +550,27 @@ private fun DockHeroSwitcher(
         onAction = onAction,
         onSeek = onSeek,
         onTogglePage = onTogglePage,
-        bodyHeight = bodyHeight,
         modifier = Modifier
           .fillMaxWidth()
-          .height(heroHeight),
+          .wrapContentHeight(),
       )
       1 -> AntigravityStreamHeroCard(
         info = workstation?.antigravity ?: DockAntigravityInfo(),
         touchUnlocked = touchUnlocked,
         onStepPage = onStepPage,
         onTogglePage = onTogglePage,
-        bodyHeight = bodyHeight,
         modifier = Modifier
           .fillMaxWidth()
-          .height(heroHeight),
+          .wrapContentHeight(),
       )
       else -> AgentAnalyticsHeroCard(
         analytics = analytics,
         touchUnlocked = touchUnlocked,
         onStepPage = onStepPage,
         onTogglePage = onTogglePage,
-        bodyHeight = bodyHeight,
         modifier = Modifier
           .fillMaxWidth()
-          .height(heroHeight),
+          .wrapContentHeight(),
       )
     }
   }
@@ -626,7 +586,6 @@ private fun AntigravityStreamHeroCard(
   touchUnlocked: Boolean,
   onStepPage: (Int) -> Unit,
   onTogglePage: () -> Unit,
-  bodyHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
@@ -657,12 +616,6 @@ private fun AntigravityStreamHeroCard(
     Modifier
   }
 
-  val pipColor by animateColorAsState(
-    targetValue = if (info.streaming) TsuAccent else TsuPipIdle,
-    animationSpec = tween(260, easing = FastOutSlowInEasing),
-    label = "agyPipColor",
-  )
-
   Box(
     modifier = modifier
       .background(TsuSurface, RectangleShape)
@@ -678,150 +631,170 @@ private fun AntigravityStreamHeroCard(
       .padding(1.dp)
       .then(swipeMod),
   ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(bodyHeight)
-          .clipToBounds()
-          .drawBehind {
-            val step = 24.dp.toPx().coerceAtLeast(1f)
-            val gridColor = TsuAccent.copy(alpha = 0.035f)
-            var x = 0f
-            while (x < size.width) {
-              drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-              x += step
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bodyHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(bodyHeight)
+            .clipToBounds()
+            .drawBehind {
+              val step = 24.dp.toPx().coerceAtLeast(1f)
+              val gridColor = TsuAccent.copy(alpha = 0.035f)
+              var x = 0f
+              while (x < size.width) {
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                x += step
+              }
+              var y = 0f
+              while (y < size.height) {
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                y += step
+              }
             }
-            var y = 0f
-            while (y < size.height) {
-              drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-              y += step
-            }
-          }
-          .padding(horizontal = 12.dp, vertical = 8.dp),
-      ) {
-        Column(
-          modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-          // Header strip
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(
-              modifier = Modifier.weight(1f),
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = info.conversationId.ifBlank { "--------" }.take(8).uppercase(Locale.US),
-                color = TsuTrackNum,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.6.sp,
-                maxLines = 1,
-              )
-              Text(
-                text = info.model.ifBlank { "HARNESS" }.uppercase(Locale.US),
-                color = TsuMuted,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                fontSize = 10.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-              )
-            }
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
-                modifier = Modifier
-                  .size(6.dp)
-                  .background(pipColor, RectangleShape),
-              )
-              Text(
-                text = statusText,
-                color = TsuMuted,
-                fontFamily = style.telemetryFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.5.sp,
-                letterSpacing = 0.8.sp,
-                maxLines = 1,
-              )
-              HeroPageIndicator(
-                activePage = 1,
-                enabled = touchUnlocked,
-                onClick = onTogglePage,
-              )
-            }
-          }
-
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(1.dp)
-              .background(TsuSubDivider, RectangleShape),
-          )
-
-          // Live request / tool stream feed
-          val visibleEvents = info.events.takeLast(4)
           Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
           ) {
-            if (visibleEvents.isEmpty()) {
-              Text(
-                text = if (info.active) "Waiting for events…" else "No active stream",
-                color = TsuLabel,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-              )
-            } else {
-              for (ev in visibleEvents) {
-                val tagColor = when {
-                  ev.status == "RUN" -> TsuAccent
-                  ev.tag == "CMD" || ev.tag == "TOOL" -> TsuTrackNum
-                  else -> TsuMuted
-                }
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
+            // Header strip
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "AGY // ${info.conversationId.ifBlank { "--------" }}",
+                  color = TsuTrackNum,
+                  fontFamily = FontFamily.Monospace,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                  letterSpacing = 0.8.sp,
+                )
+                Text(
+                  text = info.model.ifBlank { "HARNESS" }.uppercase(Locale.US),
+                  color = TsuMuted,
+                  fontFamily = FontFamily.Monospace,
+                  fontWeight = FontWeight.Medium,
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                )
+                if (info.activeSessions > 1) {
                   Text(
-                    text = ev.time,
-                    color = TsuLabel,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                  )
-                  Text(
-                    text = ev.tag,
-                    color = tagColor,
+                    text = "· ${info.activeSessions} ACT",
+                    color = TsuAccent,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                  )
-                  Text(
-                    text = ev.summary,
-                    color = if (ev.status == "RUN") TsuAccent else TsuFg,
-                    fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                   )
-                  Box(
-                    modifier = Modifier
-                      .size(4.dp)
-                      .background(if (ev.status == "RUN") TsuAccent else TsuPipIdle.copy(alpha = 0.6f), RectangleShape),
+                }
+              }
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(6.dp)
+                    .background(if (info.streaming) TsuAccent else TsuPipIdle, RectangleShape),
+                )
+                Text(
+                  text = statusText,
+                  color = TsuMuted,
+                  fontFamily = style.telemetryFontFamily,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 11.sp,
+                  letterSpacing = 0.9.sp,
+                )
+                Box(
+                  modifier = Modifier
+                    .border(0.8.dp, TsuOuterBorder, RectangleShape)
+                    .clickable(enabled = touchUnlocked, onClick = onTogglePage)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                  Text(
+                    text = "02/03",
+                    color = TsuArtist,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
                   )
+                }
+              }
+            }
+
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(TsuSubDivider, RectangleShape),
+            )
+
+            // Live request / tool stream feed
+            val visibleEvents = info.events.takeLast(6)
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+              if (visibleEvents.isEmpty()) {
+                Text(
+                  text = if (info.active) "WAITING FOR REQUEST STREAM..." else "NO ACTIVE ANTIGRAVITY LOG",
+                  color = TsuLabel,
+                  fontFamily = FontFamily.Monospace,
+                  fontSize = 12.sp,
+                )
+              } else {
+                for (ev in visibleEvents) {
+                  val tagColor = when {
+                    ev.status == "RUN" -> TsuAccent
+                    ev.tag == "CMD" || ev.tag == "TOOL" -> TsuTrackNum
+                    else -> TsuMuted
+                  }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = ev.time,
+                      color = TsuLabel,
+                      fontFamily = FontFamily.Monospace,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = "[${ev.tag}]",
+                      color = tagColor,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = ev.summary,
+                      color = if (ev.status == "RUN") TsuAccent else TsuFg,
+                      fontFamily = FontFamily.Monospace,
+                      fontSize = 11.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                      modifier = Modifier
+                        .size(4.dp)
+                        .background(if (ev.status == "RUN") TsuAccent else TsuPipIdle.copy(alpha = 0.6f), RectangleShape),
+                    )
+                  }
                 }
               }
             }
@@ -829,56 +802,68 @@ private fun AntigravityStreamHeroCard(
         }
       }
 
-      // Bottom Spend & Token Footer (fixed height matches TsugumoriMediaHeroCard footer)
-      Row(
+      // Bottom Spend & Token Footer (height matches TsugumoriMediaHeroCard footer)
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .height(HeroFooterHeight)
           .drawBehind {
             drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
           }
-          .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+          .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             Text(
               text = "~${fmtUsd(info.todayCostUsd)}",
               color = TsuAccent,
               fontFamily = FontFamily.Monospace,
               fontWeight = FontWeight.Bold,
-              fontSize = 19.sp,
-              lineHeight = 20.sp,
-              maxLines = 1,
+              fontSize = 20.sp,
             )
             Text(
-              text = "${fmtTokens(info.todayTokens)} tokens",
+              text = "TODAY ${fmtTokens(info.todayTokens)} TOK",
               color = TsuFg,
               fontFamily = FontFamily.Monospace,
-              fontSize = 11.sp,
-              maxLines = 1,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.5.sp,
             )
           }
-        }
-        Column(horizontalAlignment = Alignment.End) {
           Text(
-            text = "~${fmtUsd(info.sessionCostUsd)}",
+            text = "SESS ~${fmtUsd(info.sessionCostUsd)} · ${fmtTokens(info.sessionTokens)}",
             color = TsuMuted,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            maxLines = 1,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.5.sp,
           )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           Text(
-            text = "${fmtTokens(info.sessionTokens)} session",
+            text = "IN ${fmtTokens(info.todayInputTokens)}  CACHE ${fmtTokens(info.todayCacheTokens)}  OUT ${fmtTokens(info.todayOutputTokens)}",
             color = TsuLabel,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.5.sp,
+            fontSize = 11.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = "‹ SLIDE STATS ›",
+            color = TsuMuted,
+            fontFamily = style.telemetryFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.5.sp,
+            letterSpacing = 0.8.sp,
           )
         }
       }
@@ -908,7 +893,6 @@ private fun AgentAnalyticsHeroCard(
   touchUnlocked: Boolean,
   onStepPage: (Int) -> Unit,
   onTogglePage: () -> Unit,
-  bodyHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
@@ -960,211 +944,237 @@ private fun AgentAnalyticsHeroCard(
       .padding(1.dp)
       .then(swipeMod),
   ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(bodyHeight)
-          .drawBehind {
-            val step = 24.dp.toPx().coerceAtLeast(1f)
-            val gridColor = TsuAccent.copy(alpha = 0.03f)
-            var x = 0f
-            while (x < size.width) {
-              drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-              x += step
-            }
-          }
-          .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        // Left: Total Hero Readout + Agents
-        Column(
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bodyHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Row(
           modifier = Modifier
-            .weight(0.44f)
-            .fillMaxHeight(),
-          verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(
-            modifier = Modifier.clickable(enabled = touchUnlocked) { showCost = !showCost },
-          ) {
-            Text(
-              text = if (showCost) fmtUsd(analytics?.totalCostUsd ?: 0.0) else fmtTokens(analytics?.totalTokens ?: 0L),
-              color = if (showCost) TsuAccent else TsuFg,
-              fontFamily = FontFamily.Monospace,
-              fontWeight = FontWeight.Bold,
-              fontSize = 22.sp,
-              lineHeight = 23.sp,
-              maxLines = 1,
-            )
-            Text(
-              text = "${analytics?.totalSessions ?: 0} sessions",
-              color = TsuLabel,
-              fontFamily = FontFamily.Monospace,
-              fontSize = 10.sp,
-              maxLines = 1,
-            )
-          }
-
-          Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            for (ag in agents.take(3)) {
-              val color = when (ag.id) {
-                "agy" -> AgentColorAgy
-                "cc" -> AgentColorCc
-                else -> AgentColorCodex
+            .fillMaxWidth()
+            .height(bodyHeight)
+            .drawBehind {
+              val step = 24.dp.toPx().coerceAtLeast(1f)
+              val gridColor = TsuAccent.copy(alpha = 0.03f)
+              var x = 0f
+              while (x < size.width) {
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                x += step
               }
-              val rightVal = if (showCost) fmtUsd(ag.costUsd) else fmtTokens(ag.tokens)
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Row(
-                  modifier = Modifier.weight(1f),
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(5.dp)
-                      .background(color, RectangleShape),
-                  )
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          // Left: Total Hero Readout + Top 3 Agents
+          Column(
+            modifier = Modifier
+              .weight(0.44f)
+              .fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(
+              modifier = Modifier.clickable(enabled = touchUnlocked) { showCost = !showCost },
+            ) {
+              Text(
+                text = if (showCost) fmtUsd(analytics?.totalCostUsd ?: 0.0) else fmtTokens(analytics?.totalTokens ?: 0L),
+                color = if (showCost) TsuAccent else TsuFg,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 25.sp,
+                maxLines = 1,
+              )
+              Text(
+                text = "${analytics?.totalSessions ?: 0} SESSIONS" + if (showCost) " · EST" else "",
+                color = TsuLabel,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+              )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+              for (ag in agents) {
+                val color = when (ag.id) {
+                  "agy" -> AgentColorAgy
+                  "cc" -> AgentColorCc
+                  else -> AgentColorCodex
+                }
+                val rightVal = if (showCost) fmtUsd(ag.costUsd) else fmtTokens(ag.tokens)
+                val pctStr = String.format(Locale.US, "%.1f%%", if (showCost) ag.costPercent else ag.tokenPercent)
+                val subRight = if (showCost) "${fmtTokens(ag.tokens)} tok" else fmtUsd(ag.costUsd)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Row(
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(6.dp)
+                          .background(color, RectangleShape),
+                      )
+                      Text(
+                        text = ag.name,
+                        color = TsuFg,
+                        fontFamily = style.telemetryFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    Text(
+                      text = rightVal,
+                      color = TsuFg,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                  }
                   Text(
-                    text = ag.name,
-                    color = TsuFg,
-                    fontFamily = style.telemetryFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp,
+                    text = "$pctStr · ${ag.sessions}s · $subRight",
+                    color = TsuLabel,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
-                Text(
-                  text = rightVal,
-                  color = TsuFg,
-                  fontFamily = FontFamily.Monospace,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 10.5.sp,
-                  maxLines = 1,
-                )
               }
             }
           }
-        }
 
-        Box(
-          modifier = Modifier
-            .width(1.dp)
-            .fillMaxHeight()
-            .background(TsuSubDivider, RectangleShape),
-        )
-
-        // Right: Daily Multi-Line Area Chart
-        Column(
-          modifier = Modifier
-            .weight(0.56f)
-            .fillMaxHeight(),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              AnalyticsMiniChip(
-                text = if (showCost) "USD" else "TOK",
-                active = showCost,
-                enabled = touchUnlocked,
-                onClick = { showCost = !showCost },
-              )
-              AnalyticsMiniChip(
-                text = if (showAllDays) "ALL" else "30D",
-                active = !showAllDays,
-                enabled = touchUnlocked,
-                onClick = { showAllDays = !showAllDays },
-              )
-            }
-            HeroPageIndicator(
-              activePage = 2,
-              enabled = touchUnlocked,
-              onClick = onTogglePage,
-            )
-          }
-
-          DailyMultiLineChart(
-            daily = daily,
-            showCost = showCost,
+          Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .weight(1f),
+              .width(1.dp)
+              .fillMaxHeight()
+              .background(TsuSubDivider, RectangleShape),
           )
 
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+          // Right: Daily Multi-Line Area Chart
+          Column(
+            modifier = Modifier
+              .weight(0.56f)
+              .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            val firstDate = daily.firstOrNull()?.date?.let(::fmtShortDate) ?: "--"
-            val midDate = if (daily.size >= 3) fmtShortDate(daily[daily.size / 2].date) else ""
-            val lastDate = daily.lastOrNull()?.date?.let(::fmtShortDate) ?: "--"
-            Text(text = firstDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
-            if (midDate.isNotEmpty()) {
-              Text(text = midDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = if (showCost) "DAILY COST" else "DAILY TOKENS",
+                color = TsuMuted,
+                fontFamily = style.telemetryFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.8.sp,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AnalyticsMiniChip(
+                  text = if (showCost) "USD" else "TOK",
+                  active = showCost,
+                  enabled = touchUnlocked,
+                  onClick = { showCost = !showCost },
+                )
+                AnalyticsMiniChip(
+                  text = if (showAllDays) "ALL" else "30D",
+                  active = !showAllDays,
+                  enabled = touchUnlocked,
+                  onClick = { showAllDays = !showAllDays },
+                )
+                AnalyticsMiniChip(
+                  text = "03/03",
+                  active = false,
+                  enabled = touchUnlocked,
+                  onClick = onTogglePage,
+                )
+              }
             }
-            Text(text = lastDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+
+            DailyMultiLineChart(
+              daily = daily,
+              showCost = showCost,
+              modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              val firstDate = daily.firstOrNull()?.date?.let(::fmtShortDate) ?: "--"
+              val midDate = if (daily.size >= 3) fmtShortDate(daily[daily.size / 2].date) else ""
+              val lastDate = daily.lastOrNull()?.date?.let(::fmtShortDate) ?: "--"
+              Text(text = firstDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+              if (midDate.isNotEmpty()) {
+                Text(text = midDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+              }
+              Text(text = lastDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+            }
           }
         }
       }
 
-      // Bottom minimal footer (fixed height matches Media & AGY cards)
-      Row(
+      // Bottom Totals / Cost-by-Type Footer (exact same footprint as Media & AGY cards)
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .height(HeroFooterHeight)
           .drawBehind {
             drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
           }
           .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         if (showCost) {
-          TotalMiniStat("Input", fmtUsd(analytics?.inputCostUsd ?: 0.0), TsuFg)
-          TotalMiniStat("Cache", fmtUsd(analytics?.cacheCostUsd ?: 0.0), TsuMuted)
-          TotalMiniStat("Output", fmtUsd(analytics?.outputCostUsd ?: 0.0), TsuAccent)
-          TotalMiniStat("Saved", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuFg)
-        } else {
-          TotalMiniStat("Processed", fmtTokens(analytics?.totalTokens ?: 0L), TsuFg)
-          TotalMiniStat("Cached", fmtTokens(analytics?.cachedInputTokens ?: 0L), TsuMuted)
-          TotalMiniStat("Output", fmtTokens(analytics?.outputTokens ?: 0L), TsuFg)
-          TotalMiniStat("Saved", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuAccent)
+          val cIn = analytics?.inputCostUsd ?: 0.0
+          val cCache = analytics?.cacheCostUsd ?: 0.0
+          val cOut = analytics?.outputCostUsd ?: 0.0
+          val cSum = (cIn + cCache + cOut).coerceAtLeast(0.001)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(4.dp)
+              .background(TsuSeekTrack, RectangleShape),
+          ) {
+            if (cIn > 0.0) {
+              Box(modifier = Modifier.weight((cIn / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuFg, RectangleShape))
+            }
+            if (cCache > 0.0) {
+              Box(modifier = Modifier.weight((cCache / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuLabel, RectangleShape))
+            }
+            if (cOut > 0.0) {
+              Box(modifier = Modifier.weight((cOut / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuAccent, RectangleShape))
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          if (showCost) {
+            TotalMiniStat("INPUT", fmtUsd(analytics?.inputCostUsd ?: 0.0), TsuFg)
+            TotalMiniStat("CACHE READ", fmtUsd(analytics?.cacheCostUsd ?: 0.0), TsuMuted)
+            TotalMiniStat("OUTPUT", fmtUsd(analytics?.outputCostUsd ?: 0.0), TsuAccent)
+            TotalMiniStat("SAVED", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuFg)
+          } else {
+            TotalMiniStat("PROCESSED", fmtTokens(analytics?.totalTokens ?: 0L), TsuFg)
+            TotalMiniStat("CACHED", fmtTokens(analytics?.cachedInputTokens ?: 0L), TsuMuted)
+            TotalMiniStat("UNCACHED", fmtTokens(analytics?.uncachedInputTokens ?: 0L), TsuMuted)
+            TotalMiniStat("OUTPUT", fmtTokens(analytics?.outputTokens ?: 0L), TsuFg)
+            TotalMiniStat("SAVED", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuAccent)
+          }
         }
       }
-    }
-  }
-}
-
-@Composable
-private fun HeroPageIndicator(
-  activePage: Int,
-  enabled: Boolean,
-  onClick: () -> Unit,
-) {
-  val pages = 3
-  Row(
-    modifier = Modifier
-      .border(0.8.dp, TsuOuterBorder, RectangleShape)
-      .clickable(enabled = enabled, onClick = onClick)
-      .padding(horizontal = 6.dp, vertical = 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(3.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    for (i in 0 until pages) {
-      Box(
-        modifier = Modifier
-          .width(if (i == activePage) 8.dp else 4.dp)
-          .height(3.dp)
-          .background(if (i == activePage) TsuAccent else TsuSubDivider, RectangleShape),
-      )
     }
   }
 }
@@ -1201,21 +1211,19 @@ private fun TotalMiniStat(
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
     Text(
-      text = label.uppercase(Locale.US),
+      text = label,
       color = TsuLabel,
       fontFamily = FontFamily.Monospace,
       fontSize = 8.5.sp,
       maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
     )
     Text(
       text = value,
       color = valueColor,
       fontFamily = FontFamily.Monospace,
       fontWeight = FontWeight.Bold,
-      fontSize = 11.5.sp,
+      fontSize = 12.5.sp,
       maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -1300,7 +1308,6 @@ private fun TsugumoriMediaHeroCard(
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
   onTogglePage: () -> Unit,
-  bodyHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
@@ -1314,17 +1321,22 @@ private fun TsugumoriMediaHeroCard(
   } else {
     ""
   }
+  val album = when {
+    activeMedia == null -> "NO MEDIA SOURCE"
+    activeMedia.album.isNotBlank() -> activeMedia.album
+    else -> "MPRIS SOURCE"
+  }
+  val trackNumText = if (activeMedia != null && activeMedia.trackNumber > 0) {
+    String.format(Locale.US, "%02d", activeMedia.trackNumber)
+  } else {
+    "--"
+  }
   val statusText = when {
     activeMedia == null -> "IDLE"
     isAd -> "AD"
     isPlaying -> "PLAYING"
     else -> "PAUSED"
   }
-  val pipColor by animateColorAsState(
-    targetValue = if (isPlaying || isAd) TsuAccent else TsuPipIdle,
-    animationSpec = tween(260, easing = FastOutSlowInEasing),
-    label = "mediaPipColor",
-  )
 
   // Smooth vsync-synced sub-pixel elapsed time interpolation with drift-tolerant poll anchoring.
   val serverPos = activeMedia?.positionSecs ?: 0.0
@@ -1374,193 +1386,240 @@ private fun TsugumoriMediaHeroCard(
       }
       .padding(1.dp),
   ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      // Main split row locked to fixed bodyHeight so card height never jumps across pages
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(bodyHeight),
-      ) {
-        // Left artwork/glyph matrix area (~36%)
-        Box(
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      // Main split row locked strictly to the 32x32 glyph square height
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val squareHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Row(
           modifier = Modifier
-            .weight(0.36f)
-            .fillMaxHeight()
-            .drawBehind {
-              drawLine(
-                color = TsuLineColor,
-                start = Offset(size.width, 0f),
-                end = Offset(size.width, size.height),
-                strokeWidth = 1.dp.toPx(),
-              )
-            }
-            .padding(6.dp),
-          contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .height(squareHeight),
         ) {
+          // Left artwork/glyph matrix area (~36%, exact square)
           Box(
             modifier = Modifier
-              .fillMaxSize()
+              .weight(0.36f)
+              .fillMaxHeight()
               .drawBehind {
-                // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
-                val len = 15.dp.toPx()
-                val sw = 1.2.dp.toPx()
-                drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
-                drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
-                drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
-                drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
-              }
-              .padding(4.dp),
-          ) {
-            TsugumoriGlyphMatrix(
-              title = title,
-              artist = artist,
-              mediaAvailable = mediaAvailable,
-              modifier = Modifier.fillMaxSize(),
-            )
-          }
-        }
-
-        // Right metadata + transport area (~64%) with faint 24dp grid
-        Box(
-          modifier = Modifier
-            .weight(0.64f)
-            .fillMaxHeight()
-            .clipToBounds()
-            .drawBehind {
-              val step = 24.dp.toPx().coerceAtLeast(1f)
-              val gridColor = TsuAccent.copy(alpha = 0.035f)
-              var x = 0f
-              while (x < size.width) {
-                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                x += step
-              }
-              var y = 0f
-              while (y < size.height) {
-                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                y += step
-              }
-            }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-          Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                Box(
-                  modifier = Modifier
-                    .size(6.dp)
-                    .background(pipColor, RectangleShape),
+                drawLine(
+                  color = TsuLineColor,
+                  start = Offset(size.width, 0f),
+                  end = Offset(size.width, size.height),
+                  strokeWidth = 1.dp.toPx(),
                 )
+              }
+              .padding(6.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                  // Player.qml inner brackets (#7d6b5e, 15dp, top-right & bottom-left)
+                  val len = 15.dp.toPx()
+                  val sw = 1.2.dp.toPx()
+                  drawLine(TsuInnerBracket, Offset(size.width - len, 0f), Offset(size.width, 0f), sw)
+                  drawLine(TsuInnerBracket, Offset(size.width, 0f), Offset(size.width, len), sw)
+                  drawLine(TsuInnerBracket, Offset(0f, size.height), Offset(len, size.height), sw)
+                  drawLine(TsuInnerBracket, Offset(0f, size.height - len), Offset(0f, size.height), sw)
+                }
+                .padding(4.dp),
+            ) {
+              TsugumoriGlyphMatrix(
+                title = title,
+                artist = artist,
+                mediaAvailable = mediaAvailable,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+          }
+
+          // Right metadata + transport area (~64%) with faint 24dp #cc1515 grid
+          Box(
+            modifier = Modifier
+              .weight(0.64f)
+              .fillMaxHeight()
+              .clipToBounds()
+              .drawBehind {
+                val step = 24.dp.toPx().coerceAtLeast(1f)
+                val gridColor = TsuAccent.copy(alpha = 0.035f)
+                var x = 0f
+                while (x < size.width) {
+                  drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                  x += step
+                }
+                var y = 0f
+                while (y < size.height) {
+                  drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                  y += step
+                }
+              }
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+              // 01 //  ...  ■ PLAYING
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
                 Text(
-                  text = statusText,
-                  color = TsuMuted,
+                  text = "$trackNumText //",
+                  color = TsuTrackNum,
                   fontFamily = style.telemetryFontFamily,
                   fontWeight = FontWeight.Bold,
-                  fontSize = 11.sp,
-                  letterSpacing = 0.8.sp,
-                  maxLines = 1,
+                  fontSize = 12.sp,
+                  letterSpacing = 1.0.sp,
                 )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(6.dp)
+                      .background(if (isPlaying || isAd) TsuAccent else TsuPipIdle, RectangleShape),
+                  )
+                  Text(
+                    text = statusText,
+                    color = TsuMuted,
+                    fontFamily = style.telemetryFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.0.sp,
+                  )
+                  Box(
+                    modifier = Modifier
+                      .border(0.8.dp, TsuOuterBorder, RectangleShape)
+                      .clickable(enabled = touchUnlocked, onClick = onTogglePage)
+                      .padding(horizontal = 5.dp, vertical = 1.dp),
+                  ) {
+                    Text(
+                      text = "01/03",
+                      color = TsuArtist,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 9.5.sp,
+                    )
+                  }
+                }
               }
-              HeroPageIndicator(
-                activePage = 0,
-                enabled = touchUnlocked,
-                onClick = onTogglePage,
-              )
-            }
 
-            // Track Title + Artist
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                text = title,
-                color = TsuFg,
-                fontFamily = style.fontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
-                lineHeight = 21.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (artist.isNotBlank()) {
+              // Track Title + Artist
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                  text = artist,
-                  color = TsuArtist,
+                  text = title,
+                  color = TsuFg,
                   fontFamily = style.fontFamily,
-                  fontWeight = FontWeight.Medium,
-                  fontSize = 12.5.sp,
-                  lineHeight = 15.sp,
-                  maxLines = 1,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 24.sp,
+                  lineHeight = 26.sp,
+                  maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
+                if (artist.isNotBlank()) {
+                  Text(
+                    text = artist,
+                    color = TsuArtist,
+                    fontFamily = style.fontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
-            }
 
-            // Transport Buttons
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(if (isAd) 5.dp else 7.dp),
-            ) {
-              TsuTransportButton(
-                label = "PREV",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = false,
-                onClick = { onAction("media_prev") },
-                modifier = Modifier
-                  .weight(if (isAd) 0.85f else 1f)
-                  .height(32.dp),
-              )
-              TsuTransportButton(
-                label = if (isPlaying) "PAUSE" else "PLAY",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = !isAd,
-                onClick = { onAction("media_play_pause") },
-                modifier = Modifier
-                  .weight(if (isAd) 1.15f else 1.4f)
-                  .height(32.dp),
-              )
-              TsuTransportButton(
-                label = "NEXT",
-                enabled = touchUnlocked && mediaAvailable,
-                primary = false,
-                onClick = { onAction("media_next") },
-                modifier = Modifier
-                  .weight(if (isAd) 0.85f else 1f)
-                  .height(32.dp),
-              )
-              if (isAd) {
-                TsuTransportButton(
-                  label = "SKIP AD",
-                  enabled = touchUnlocked && mediaAvailable,
-                  primary = true,
-                  onClick = { onAction("skip_ad") },
+              // Album Row
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
                   modifier = Modifier
-                    .weight(1.05f)
-                    .height(32.dp),
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(TsuSubDivider, RectangleShape),
                 )
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "ALBUM",
+                    color = TsuLabel,
+                    fontFamily = style.telemetryFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                  )
+                  Text(
+                    text = album,
+                    color = TsuArtist,
+                    fontFamily = style.telemetryFontFamily,
+                    fontSize = 12.5.sp,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              // Transport Buttons
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (isAd) 6.dp else 8.dp),
+              ) {
+                TsuTransportButton(
+                  label = "PREV",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = false,
+                  onClick = { onAction("media_prev") },
+                  modifier = Modifier.weight(if (isAd) 0.85f else 1f),
+                )
+                TsuTransportButton(
+                  label = if (isPlaying) "PAUSE" else "PLAY",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = !isAd,
+                  onClick = { onAction("media_play_pause") },
+                  modifier = Modifier.weight(if (isAd) 1.15f else 1.4f),
+                )
+                TsuTransportButton(
+                  label = "NEXT",
+                  enabled = touchUnlocked && mediaAvailable,
+                  primary = false,
+                  onClick = { onAction("media_next") },
+                  modifier = Modifier.weight(if (isAd) 0.85f else 1f),
+                )
+                if (isAd) {
+                  TsuTransportButton(
+                    label = "SKIP AD",
+                    enabled = touchUnlocked && mediaAvailable,
+                    primary = true,
+                    onClick = { onAction("skip_ad") },
+                    modifier = Modifier.weight(1.05f),
+                  )
+                }
               }
             }
           }
         }
       }
 
-      // Bottom Progress Section (fixed HeroFooterHeight)
+      // Bottom Progress Section: elapsed time / TOTAL // + 21-tick ruler + seek bar
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .height(HeroFooterHeight)
           .drawBehind {
             drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
           }
           .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1572,20 +1631,35 @@ private fun TsugumoriMediaHeroCard(
             color = TsuFg,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-            lineHeight = 19.sp,
-            maxLines = 1,
+            fontSize = 20.sp,
           )
           Text(
-            text = if (lengthSecs > 0.0) fmtMediaTime(lengthSecs) else "--:--",
+            text = "TOTAL // ${if (lengthSecs > 0.0) fmtMediaTime(lengthSecs) else "--:--"}",
             color = TsuMuted,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 12.5.sp,
-            lineHeight = 15.sp,
-            maxLines = 1,
+            fontSize = 12.sp,
+            letterSpacing = 0.8.sp,
           )
         }
+
+        // 21-tick precision ruler (Player.qml)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .drawBehind {
+              val ticks = 21
+              val sw = 1.5.dp.toPx()
+              for (i in 0 until ticks) {
+                val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
+                val major = i % 5 == 0
+                val h = if (major) 8.dp.toPx() else 4.dp.toPx()
+                val c = if (major) TsuTickMajor else TsuTickMinor
+                drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
+              }
+            },
+        )
 
         // Interactive seek bar (sub-pixel Canvas rendering for smooth 120Hz motion)
         val progressFrac = if (lengthSecs > 0.0) {
@@ -1635,7 +1709,7 @@ private fun TsugumoriMediaHeroCard(
           Canvas(modifier = Modifier.fillMaxSize()) {
             val trackH = 4.dp.toPx()
             val handleW = 6.dp.toPx()
-            val handleH = 14.dp.toPx()
+            val handleH = 16.dp.toPx()
             val centerY = size.height * 0.5f
             val trackTop = centerY - trackH * 0.5f
             drawRect(
@@ -1685,25 +1759,6 @@ private fun DockVolumeAndMacroPanel(
 
   val volFrac = (displayVol / 100f).coerceIn(0f, 1f)
   val controlsEnabled = touchUnlocked && connected
-  val muteBg by animateColorAsState(
-    targetValue = if (isMuted && controlsEnabled) TsuAccent.copy(alpha = 0.20f) else Color(0xFF12100F),
-    animationSpec = tween(220, easing = FastOutSlowInEasing),
-    label = "dockMuteBg",
-  )
-  val muteBorder by animateColorAsState(
-    targetValue = when {
-      isMuted && controlsEnabled -> TsuAccent
-      controlsEnabled -> Color(0xFF6B5B51)
-      else -> TsuSubDivider
-    },
-    animationSpec = tween(220, easing = FastOutSlowInEasing),
-    label = "dockMuteBorder",
-  )
-  val volFillColor by animateColorAsState(
-    targetValue = if (isMuted) TsuPipIdle else TsuAccent,
-    animationSpec = tween(220, easing = FastOutSlowInEasing),
-    label = "dockVolFillColor",
-  )
 
   Box(
     modifier = modifier
@@ -1722,30 +1777,52 @@ private fun DockVolumeAndMacroPanel(
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .padding(horizontal = 14.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Top half: interactive volume ruler
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      // Top half: Wide 21-tick interactive volume ruler
+      Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text = if (!connected) "--" else if (isMuted) "MUTED" else "${displayVol}%",
-            color = if (isMuted && connected) TsuAccent else TsuFg,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-            lineHeight = 19.sp,
-            maxLines = 1,
-          )
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "VOL //",
+              color = TsuLabel,
+              fontFamily = style.telemetryFontFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              letterSpacing = 1.0.sp,
+            )
+            Text(
+              text = if (!connected) "--" else if (isMuted) "MUTED" else "${displayVol}%",
+              color = if (isMuted) TsuAccent else TsuFg,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              fontSize = 16.sp,
+            )
+          }
           Box(
             modifier = Modifier
               .height(28.dp)
-              .background(muteBg, RectangleShape)
-              .border(1.dp, muteBorder, RectangleShape)
+              .background(
+                if (isMuted && controlsEnabled) TsuAccent.copy(alpha = 0.20f) else Color(0xFF12100F),
+                RectangleShape,
+              )
+              .border(
+                1.dp,
+                when {
+                  isMuted && controlsEnabled -> TsuAccent
+                  controlsEnabled -> Color(0xFF6B5B51)
+                  else -> TsuSubDivider
+                },
+                RectangleShape,
+              )
               .clickable(enabled = controlsEnabled) { onAction("vol_mute") }
               .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
@@ -1756,11 +1833,29 @@ private fun DockVolumeAndMacroPanel(
               fontFamily = style.telemetryFontFamily,
               fontWeight = FontWeight.Bold,
               fontSize = 11.sp,
-              letterSpacing = 0.8.sp,
+              letterSpacing = 0.9.sp,
               maxLines = 1,
             )
           }
         }
+
+        // 21-tick precision ruler
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .drawBehind {
+              val ticks = 21
+              val sw = 1.5.dp.toPx()
+              for (i in 0 until ticks) {
+                val x = (i.toFloat() / (ticks - 1)) * (size.width - sw)
+                val major = i % 5 == 0
+                val h = if (major) 8.dp.toPx() else 4.dp.toPx()
+                val c = if (major) TsuTickMajor else TsuTickMinor
+                drawLine(c, Offset(x, size.height - h), Offset(x, size.height), sw)
+              }
+            },
+        )
 
         // Interactive volume scrubber
         BoxWithConstraints(
@@ -1809,7 +1904,7 @@ private fun DockVolumeAndMacroPanel(
               modifier = Modifier
                 .fillMaxWidth(volFrac)
                 .fillMaxHeight()
-                .background(volFillColor, RectangleShape),
+                .background(if (isMuted) TsuPipIdle else TsuAccent, RectangleShape),
             )
           }
           val handleOffset = (maxW - 6.dp) * volFrac
@@ -1834,7 +1929,6 @@ private fun DockVolumeAndMacroPanel(
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
       ) {
         TsuTransportButton(
           label = "LOCK",
@@ -2021,30 +2115,21 @@ private fun TsuTransportButton(
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
-  val bg by animateColorAsState(
-    targetValue = when {
-      primary && enabled -> TsuAccent.copy(alpha = 0.22f)
-      primary -> Color(0xFF160B0B)
-      enabled -> Color(0xFF12100F)
-      else -> Color(0xFF0C0B0A)
-    },
-    animationSpec = tween(180, easing = FastOutSlowInEasing),
-    label = "transportBg",
-  )
-  val borderColor by animateColorAsState(
-    targetValue = when {
-      primary && enabled -> TsuAccent
-      enabled -> Color(0xFF6B5B51)
-      else -> TsuSubDivider
-    },
-    animationSpec = tween(180, easing = FastOutSlowInEasing),
-    label = "transportBorder",
-  )
-  val textColor by animateColorAsState(
-    targetValue = if (enabled) TsuFg else Color(0xFF665B55),
-    animationSpec = tween(180, easing = FastOutSlowInEasing),
-    label = "transportText",
-  )
+  val bg = when {
+    primary && enabled -> TsuAccent.copy(alpha = 0.22f)
+    primary -> Color(0xFF160B0B)
+    enabled -> Color(0xFF12100F)
+    else -> Color(0xFF0C0B0A)
+  }
+  val borderColor = when {
+    primary && enabled -> TsuAccent
+    enabled -> Color(0xFF6B5B51)
+    else -> TsuSubDivider
+  }
+  val textColor = when {
+    enabled -> TsuFg
+    else -> Color(0xFF665B55)
+  }
   Box(
     modifier = modifier
       .height(40.dp)
@@ -2058,8 +2143,8 @@ private fun TsuTransportButton(
       color = textColor,
       fontFamily = style.telemetryFontFamily,
       fontWeight = FontWeight.Bold,
-      fontSize = 11.5.sp,
-      letterSpacing = 0.5.sp,
+      fontSize = 13.sp,
+      letterSpacing = 1.1.sp,
       maxLines = 1,
     )
   }
@@ -2111,14 +2196,8 @@ private fun LoqBrailleGraphMetric(
   value: String,
   history: List<Int>,
   fillColor: Color,
-  fillHeight: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val animatedColor by animateColorAsState(
-    targetValue = fillColor,
-    animationSpec = tween(280, easing = FastOutSlowInEasing),
-    label = "brailleColor",
-  )
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -2133,37 +2212,34 @@ private fun LoqBrailleGraphMetric(
         color = LoqDimText,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.5.sp,
+        fontSize = 12.sp,
         letterSpacing = 0.8.sp,
         maxLines = 1,
       )
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .height(1.dp)
-          .background(LoqEmptyCell, RectangleShape),
+      Text(
+        text = ".".repeat(40),
+        color = LoqEmptyCell,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = Modifier.weight(1f),
       )
       Text(
         text = value,
         color = LoqBrightText,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 12.sp,
+        fontSize = 12.5.sp,
         maxLines = 1,
       )
     }
-    val graphMod = if (fillHeight) {
-      Modifier
+    Box(
+      modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
         .heightIn(min = 32.dp)
-    } else {
-      Modifier
-        .fillMaxWidth()
-        .height(44.dp)
-    }
-    Box(
-      modifier = graphMod
         .background(Color(0xFF070709), RectangleShape)
         .border(0.6.dp, LoqFaintBracket.copy(alpha = 0.45f), RectangleShape)
         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2173,15 +2249,15 @@ private fun LoqBrailleGraphMetric(
         contentAlignment = Alignment.CenterStart,
       ) {
         val maxCols = ((maxWidth.value / 7.8f).toInt()).coerceIn(12, 36)
-        val rowCount = ((maxHeight.value / 12.5f).toInt()).coerceIn(2, 8)
+        val rowCount = ((maxHeight.value / 13f).toInt()).coerceIn(2, 5)
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
           for (row in 0 until rowCount) {
             Text(
               text = buildBrailleRow(history = history, maxCols = maxCols, rowIdx = row, totalRows = rowCount),
-              color = animatedColor,
+              color = fillColor,
               fontFamily = FontFamily.Monospace,
-              fontSize = 12.5.sp,
-              lineHeight = 12.5.sp,
+              fontSize = 13.sp,
+              lineHeight = 13.sp,
               maxLines = 1,
               softWrap = false,
               overflow = TextOverflow.Clip,

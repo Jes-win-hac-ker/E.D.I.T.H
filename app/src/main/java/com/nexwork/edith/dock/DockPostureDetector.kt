@@ -10,18 +10,7 @@ enum class DockPosture {
 }
 
 /**
- * Physical dock screen orientation derived from gravity without relying on the
- * Android system auto-rotate setting.
- */
-enum class DockScreenOrientation {
-  LANDSCAPE,
-  REVERSE_LANDSCAPE,
-  PORTRAIT,
-  REVERSE_PORTRAIT,
-}
-
-/**
- * Pure, deterministic posture and orientation classifier / brightness policy for E.D.I.T.H Tactical Dock.
+ * Pure, deterministic posture classifier and brightness policy for E.D.I.T.H Tactical Dock.
  *
  * Uses normalized |gz| / |g| with hysteresis so slight stand vibrations never flicker brightness:
  * - Lying flat (|gz| / |g| >= 0.85) -> auto-dim
@@ -32,8 +21,6 @@ object DockPostureDetector {
   const val UPRIGHT_ENTER_THRESHOLD = 0.72f
   const val FLAT_DIM_BRIGHTNESS = 0.04f
   const val FLAT_INTERACTIVE_BRIGHTNESS = 0.18f
-  const val ORIENTATION_AXIS_THRESHOLD = 2.0f
-  const val ORIENTATION_DOMINANCE_RATIO = 1.25f
 
   fun classify(
     gx: Float,
@@ -47,29 +34,6 @@ object DockPostureDetector {
     return when {
       zRatio >= FLAT_ENTER_THRESHOLD -> DockPosture.FLAT
       zRatio <= UPRIGHT_ENTER_THRESHOLD -> DockPosture.UPRIGHT
-      else -> previous
-    }
-  }
-
-  fun classifyOrientation(
-    gx: Float,
-    gy: Float,
-    gz: Float,
-    previous: DockScreenOrientation,
-  ): DockScreenOrientation {
-    val mag = sqrt(gx * gx + gy * gy + gz * gz)
-    if (mag < 1f) return previous
-    // When lying flat, yaw around Z is unobservable from gravity; retain previous orientation.
-    if (abs(gz) / mag >= FLAT_ENTER_THRESHOLD) return previous
-    val ax = abs(gx)
-    val ay = abs(gy)
-    return when {
-      ax >= ORIENTATION_AXIS_THRESHOLD && ax >= ay * ORIENTATION_DOMINANCE_RATIO -> {
-        if (gx >= 0f) DockScreenOrientation.LANDSCAPE else DockScreenOrientation.REVERSE_LANDSCAPE
-      }
-      ay >= ORIENTATION_AXIS_THRESHOLD && ay >= ax * ORIENTATION_DOMINANCE_RATIO -> {
-        if (gy >= 0f) DockScreenOrientation.PORTRAIT else DockScreenOrientation.REVERSE_PORTRAIT
-      }
       else -> previous
     }
   }
