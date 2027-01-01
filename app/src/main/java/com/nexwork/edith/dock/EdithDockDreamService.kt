@@ -197,6 +197,19 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
       }
     }
 
+    // Poll multi-agent token/cost analytics (fast retry until loaded, then every 30s).
+    scope.launch {
+      while (true) {
+        val stats = bridgeClient?.fetchAnalytics()
+        if (stats != null) {
+          uiState = uiState.copy(analytics = stats)
+          delay(30_000L)
+        } else {
+          delay(2_500L)
+        }
+      }
+    }
+
     // Check touch guard auto-relock every 1s.
     scope.launch {
       while (true) {

@@ -87,6 +87,44 @@ data class DockWorkstationStatus(
 )
 
 @Serializable
+data class DockAgentStat(
+  val id: String = "",
+  val name: String = "",
+  val sessions: Int = 0,
+  val tokens: Long = 0L,
+  val costUsd: Double = 0.0,
+  val tokenPercent: Double = 0.0,
+  val costPercent: Double = 0.0,
+)
+
+@Serializable
+data class DockDailyPoint(
+  val date: String = "",
+  val agyTokens: Long = 0L,
+  val ccTokens: Long = 0L,
+  val codexTokens: Long = 0L,
+  val agyCost: Double = 0.0,
+  val ccCost: Double = 0.0,
+  val codexCost: Double = 0.0,
+)
+
+@Serializable
+data class DockAgentAnalytics(
+  val totalTokens: Long = 0L,
+  val totalCostUsd: Double = 0.0,
+  val totalSessions: Int = 0,
+  val cachedInputTokens: Long = 0L,
+  val uncachedInputTokens: Long = 0L,
+  val outputTokens: Long = 0L,
+  val cacheSavingsUsd: Double = 0.0,
+  val inputCostUsd: Double = 0.0,
+  val cacheCostUsd: Double = 0.0,
+  val outputCostUsd: Double = 0.0,
+  val agents: List<DockAgentStat> = emptyList(),
+  val daily: List<DockDailyPoint> = emptyList(),
+)
+
+@Serializable
 private data class DockActionRequest(
   val action: String,
   val text: String? = null,
@@ -163,6 +201,20 @@ class DockBridgeClient(context: Context) {
       json.decodeFromString<DockWorkstationStatus>(body)
     }
   }.getOrNull()
+
+  suspend fun fetchAnalytics(): DockAgentAnalytics? = withContext(Dispatchers.IO) {
+    runCatching {
+      val req = Request.Builder()
+        .url("${baseUrl()}/api/analytics")
+        .get()
+        .build()
+      http.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val body = resp.body?.string() ?: return@use null
+        json.decodeFromString<DockAgentAnalytics>(body)
+      }
+    }.getOrNull()
+  }
 
   suspend fun sendAction(
     action: String,

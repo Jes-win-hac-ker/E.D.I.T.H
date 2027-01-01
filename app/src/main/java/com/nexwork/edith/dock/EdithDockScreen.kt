@@ -56,7 +56,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -111,6 +114,7 @@ private val LoqDimText = Color(0xFF8C8C8C)
 
 data class DockUiState(
   val workstation: DockWorkstationStatus? = null,
+  val analytics: DockAgentAnalytics? = null,
   val phoneBatteryPercent: Int = 0,
   val phoneCharging: Boolean = false,
   val phoneTempC: Float = 0f,
@@ -176,7 +180,10 @@ fun EdithDockScreen(
     manualHeroPage = null
   }
   val activeHeroPage = manualHeroPage ?: if (mediaPlaying) 0 else 1
-  val toggleHeroPage = { manualHeroPage = if (activeHeroPage == 0) 1 else 0 }
+  val stepHeroPage: (Int) -> Unit = { dir ->
+    manualHeroPage = (activeHeroPage + dir + 3) % 3
+  }
+  val toggleHeroPage: () -> Unit = { stepHeroPage(1) }
 
   val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
   val secFmt = remember { SimpleDateFormat("ss", Locale.getDefault()) }
@@ -229,9 +236,11 @@ fun EdithDockScreen(
             DockHeroSwitcher(
               activePage = activeHeroPage,
               workstation = state.workstation,
+              analytics = state.analytics,
               touchUnlocked = state.touchUnlocked,
               onAction = onAction,
               onSeek = onSeek,
+              onStepPage = stepHeroPage,
               onTogglePage = toggleHeroPage,
               modifier = Modifier
                 .fillMaxWidth()
@@ -267,9 +276,11 @@ fun EdithDockScreen(
           DockHeroSwitcher(
             activePage = activeHeroPage,
             workstation = state.workstation,
+            analytics = state.analytics,
             touchUnlocked = state.touchUnlocked,
             onAction = onAction,
             onSeek = onSeek,
+            onStepPage = stepHeroPage,
             onTogglePage = toggleHeroPage,
             modifier = Modifier
               .fillMaxWidth()
@@ -304,8 +315,10 @@ fun EdithDockScreen(
             detectHorizontalDragGestures(
               onDragStart = { accumX = 0f },
               onDragEnd = {
-                if (abs(accumX) >= thresholdPx) {
-                  toggleHeroPage()
+                if (accumX <= -thresholdPx) {
+                  stepHeroPage(1)
+                } else if (accumX >= thresholdPx) {
+                  stepHeroPage(-1)
                 }
                 accumX = 0f
               },
@@ -512,9 +525,11 @@ internal fun fmtUsd(usd: Double): String =
 private fun DockHeroSwitcher(
   activePage: Int,
   workstation: DockWorkstationStatus?,
+  analytics: DockAgentAnalytics?,
   touchUnlocked: Boolean,
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
+  onStepPage: (Int) -> Unit,
   onTogglePage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -528,8 +543,8 @@ private fun DockHeroSwitcher(
     label = "dockHeroSwitcher",
     modifier = modifier,
   ) { page ->
-    if (page == 0) {
-      TsugumoriMediaHeroCard(
+    when (page) {
+      0 -> TsugumoriMediaHeroCard(
         workstation = workstation,
         touchUnlocked = touchUnlocked,
         onAction = onAction,
@@ -539,10 +554,19 @@ private fun DockHeroSwitcher(
           .fillMaxWidth()
           .wrapContentHeight(),
       )
-    } else {
-      AntigravityStreamHeroCard(
+      1 -> AntigravityStreamHeroCard(
         info = workstation?.antigravity ?: DockAntigravityInfo(),
         touchUnlocked = touchUnlocked,
+        onStepPage = onStepPage,
+        onTogglePage = onTogglePage,
+        modifier = Modifier
+          .fillMaxWidth()
+          .wrapContentHeight(),
+      )
+      else -> AgentAnalyticsHeroCard(
+        analytics = analytics,
+        touchUnlocked = touchUnlocked,
+        onStepPage = onStepPage,
         onTogglePage = onTogglePage,
         modifier = Modifier
           .fillMaxWidth()
@@ -560,6 +584,7 @@ private fun DockHeroSwitcher(
 private fun AntigravityStreamHeroCard(
   info: DockAntigravityInfo,
   touchUnlocked: Boolean,
+  onStepPage: (Int) -> Unit,
   onTogglePage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -576,7 +601,8 @@ private fun AntigravityStreamHeroCard(
       detectHorizontalDragGestures(
         onDragStart = { accumX = 0f },
         onDragEnd = {
-          if (abs(accumX) >= thresholdPx) onTogglePage()
+          if (accumX <= -thresholdPx) onStepPage(1)
+          else if (accumX >= thresholdPx) onStepPage(-1)
           accumX = 0f
         },
         onDragCancel = { accumX = 0f },
@@ -697,7 +723,7 @@ private fun AntigravityStreamHeroCard(
                     .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                   Text(
-                    text = "02/02",
+                    text = "02/03",
                     color = TsuArtist,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -832,7 +858,7 @@ private fun AntigravityStreamHeroCard(
             overflow = TextOverflow.Ellipsis,
           )
           Text(
-            text = "‹ SLIDE MEDIA ›",
+            text = "‹ SLIDE STATS ›",
             color = TsuMuted,
             fontFamily = style.telemetryFontFamily,
             fontWeight = FontWeight.Bold,
@@ -842,6 +868,433 @@ private fun AntigravityStreamHeroCard(
         }
       }
     }
+  }
+}
+
+private val AgentColorAgy = TsuAccent       // #CC1515 crimson
+private val AgentColorCc = TsuFg            // #E8E8E8 bone white
+private val AgentColorCodex = TsuTrackNum   // #D76151 terracotta
+
+private fun fmtShortDate(isoDay: String): String {
+  if (isoDay.length < 10) return isoDay.uppercase(Locale.US)
+  val months = arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+  val m = isoDay.substring(5, 7).toIntOrNull() ?: return isoDay
+  val d = isoDay.substring(8, 10).toIntOrNull() ?: return isoDay
+  return if (m in 1..12) "${months[m - 1]} $d" else isoDay
+}
+
+/**
+ * Multi-agent token & cost analytics hero card (Antigravity, Command Code, Codex).
+ * Supports live `TOKENS ↔ COST` and `ALL / 30D` toggles at exact hero-card height.
+ */
+@Composable
+private fun AgentAnalyticsHeroCard(
+  analytics: DockAgentAnalytics?,
+  touchUnlocked: Boolean,
+  onStepPage: (Int) -> Unit,
+  onTogglePage: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = LocalLauncherStyle.current
+  var showCost by remember { mutableStateOf(false) }
+  var showAllDays by remember { mutableStateOf(true) }
+
+  val swipeMod = if (touchUnlocked) {
+    Modifier.pointerInput(Unit) {
+      var accumX = 0f
+      val thresholdPx = 48.dp.toPx()
+      detectHorizontalDragGestures(
+        onDragStart = { accumX = 0f },
+        onDragEnd = {
+          if (accumX <= -thresholdPx) onStepPage(1)
+          else if (accumX >= thresholdPx) onStepPage(-1)
+          accumX = 0f
+        },
+        onDragCancel = { accumX = 0f },
+        onHorizontalDrag = { change, dragAmount ->
+          accumX += dragAmount
+          if (abs(accumX) >= thresholdPx) change.consume()
+        },
+      )
+    }
+  } else {
+    Modifier
+  }
+
+  val agents = analytics?.agents?.takeIf { it.isNotEmpty() } ?: listOf(
+    DockAgentStat(id = "agy", name = "Antigravity"),
+    DockAgentStat(id = "cc", name = "Command Code"),
+    DockAgentStat(id = "codex", name = "Codex"),
+  )
+  val rawDaily = analytics?.daily.orEmpty()
+  val daily = if (showAllDays) rawDaily else rawDaily.takeLast(30)
+
+  Box(
+    modifier = modifier
+      .background(TsuSurface, RectangleShape)
+      .border(1.dp, TsuOuterBorder, RectangleShape)
+      .drawBehind {
+        val len = 11.dp.toPx()
+        val sw = 1.dp.toPx()
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(len, 0f), sw)
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(0f, len), sw)
+        drawLine(TsuAccent, Offset(size.width - len, size.height), Offset(size.width, size.height), sw)
+        drawLine(TsuAccent, Offset(size.width, size.height - len), Offset(size.width, size.height), sw)
+      }
+      .padding(1.dp)
+      .then(swipeMod),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bodyHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(bodyHeight)
+            .drawBehind {
+              val step = 24.dp.toPx().coerceAtLeast(1f)
+              val gridColor = TsuAccent.copy(alpha = 0.03f)
+              var x = 0f
+              while (x < size.width) {
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                x += step
+              }
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          // Left: Total Hero Readout + Top 3 Agents
+          Column(
+            modifier = Modifier
+              .weight(0.44f)
+              .fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(
+              modifier = Modifier.clickable(enabled = touchUnlocked) { showCost = !showCost },
+            ) {
+              Text(
+                text = if (showCost) fmtUsd(analytics?.totalCostUsd ?: 0.0) else fmtTokens(analytics?.totalTokens ?: 0L),
+                color = if (showCost) TsuAccent else TsuFg,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 25.sp,
+                maxLines = 1,
+              )
+              Text(
+                text = "${analytics?.totalSessions ?: 0} SESSIONS" + if (showCost) " · EST" else "",
+                color = TsuLabel,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+              )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+              for (ag in agents) {
+                val color = when (ag.id) {
+                  "agy" -> AgentColorAgy
+                  "cc" -> AgentColorCc
+                  else -> AgentColorCodex
+                }
+                val rightVal = if (showCost) fmtUsd(ag.costUsd) else fmtTokens(ag.tokens)
+                val pctStr = String.format(Locale.US, "%.1f%%", if (showCost) ag.costPercent else ag.tokenPercent)
+                val subRight = if (showCost) "${fmtTokens(ag.tokens)} tok" else fmtUsd(ag.costUsd)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Row(
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(6.dp)
+                          .background(color, RectangleShape),
+                      )
+                      Text(
+                        text = ag.name,
+                        color = TsuFg,
+                        fontFamily = style.telemetryFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    Text(
+                      text = rightVal,
+                      color = TsuFg,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                  }
+                  Text(
+                    text = "$pctStr · ${ag.sessions}s · $subRight",
+                    color = TsuLabel,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+
+          Box(
+            modifier = Modifier
+              .width(1.dp)
+              .fillMaxHeight()
+              .background(TsuSubDivider, RectangleShape),
+          )
+
+          // Right: Daily Multi-Line Area Chart
+          Column(
+            modifier = Modifier
+              .weight(0.56f)
+              .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = if (showCost) "DAILY COST" else "DAILY TOKENS",
+                color = TsuMuted,
+                fontFamily = style.telemetryFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.8.sp,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                AnalyticsMiniChip(
+                  text = if (showCost) "USD" else "TOK",
+                  active = showCost,
+                  enabled = touchUnlocked,
+                  onClick = { showCost = !showCost },
+                )
+                AnalyticsMiniChip(
+                  text = if (showAllDays) "ALL" else "30D",
+                  active = !showAllDays,
+                  enabled = touchUnlocked,
+                  onClick = { showAllDays = !showAllDays },
+                )
+                AnalyticsMiniChip(
+                  text = "03/03",
+                  active = false,
+                  enabled = touchUnlocked,
+                  onClick = onTogglePage,
+                )
+              }
+            }
+
+            DailyMultiLineChart(
+              daily = daily,
+              showCost = showCost,
+              modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              val firstDate = daily.firstOrNull()?.date?.let(::fmtShortDate) ?: "--"
+              val midDate = if (daily.size >= 3) fmtShortDate(daily[daily.size / 2].date) else ""
+              val lastDate = daily.lastOrNull()?.date?.let(::fmtShortDate) ?: "--"
+              Text(text = firstDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+              if (midDate.isNotEmpty()) {
+                Text(text = midDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+              }
+              Text(text = lastDate, color = TsuLabel, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+            }
+          }
+        }
+      }
+
+      // Bottom Totals / Cost-by-Type Footer (exact same footprint as Media & AGY cards)
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .drawBehind {
+            drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+          }
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        if (showCost) {
+          val cIn = analytics?.inputCostUsd ?: 0.0
+          val cCache = analytics?.cacheCostUsd ?: 0.0
+          val cOut = analytics?.outputCostUsd ?: 0.0
+          val cSum = (cIn + cCache + cOut).coerceAtLeast(0.001)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(4.dp)
+              .background(TsuSeekTrack, RectangleShape),
+          ) {
+            if (cIn > 0.0) {
+              Box(modifier = Modifier.weight((cIn / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuFg, RectangleShape))
+            }
+            if (cCache > 0.0) {
+              Box(modifier = Modifier.weight((cCache / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuLabel, RectangleShape))
+            }
+            if (cOut > 0.0) {
+              Box(modifier = Modifier.weight((cOut / cSum).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(TsuAccent, RectangleShape))
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          if (showCost) {
+            TotalMiniStat("INPUT", fmtUsd(analytics?.inputCostUsd ?: 0.0), TsuFg)
+            TotalMiniStat("CACHE READ", fmtUsd(analytics?.cacheCostUsd ?: 0.0), TsuMuted)
+            TotalMiniStat("OUTPUT", fmtUsd(analytics?.outputCostUsd ?: 0.0), TsuAccent)
+            TotalMiniStat("SAVED", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuFg)
+          } else {
+            TotalMiniStat("PROCESSED", fmtTokens(analytics?.totalTokens ?: 0L), TsuFg)
+            TotalMiniStat("CACHED", fmtTokens(analytics?.cachedInputTokens ?: 0L), TsuMuted)
+            TotalMiniStat("UNCACHED", fmtTokens(analytics?.uncachedInputTokens ?: 0L), TsuMuted)
+            TotalMiniStat("OUTPUT", fmtTokens(analytics?.outputTokens ?: 0L), TsuFg)
+            TotalMiniStat("SAVED", fmtUsd(analytics?.cacheSavingsUsd ?: 0.0), TsuAccent)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AnalyticsMiniChip(
+  text: String,
+  active: Boolean,
+  enabled: Boolean,
+  onClick: () -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .border(0.8.dp, if (active) TsuAccent else TsuOuterBorder, RectangleShape)
+      .background(if (active) TsuAccent.copy(alpha = 0.18f) else Color.Transparent, RectangleShape)
+      .clickable(enabled = enabled, onClick = onClick)
+      .padding(horizontal = 5.dp, vertical = 1.dp),
+  ) {
+    Text(
+      text = text,
+      color = if (active) TsuFg else TsuArtist,
+      fontFamily = FontFamily.Monospace,
+      fontWeight = FontWeight.Bold,
+      fontSize = 9.sp,
+    )
+  }
+}
+
+@Composable
+private fun TotalMiniStat(
+  label: String,
+  value: String,
+  valueColor: Color,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    Text(
+      text = label,
+      color = TsuLabel,
+      fontFamily = FontFamily.Monospace,
+      fontSize = 8.5.sp,
+      maxLines = 1,
+    )
+    Text(
+      text = value,
+      color = valueColor,
+      fontFamily = FontFamily.Monospace,
+      fontWeight = FontWeight.Bold,
+      fontSize = 12.5.sp,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+private fun DailyMultiLineChart(
+  daily: List<DockDailyPoint>,
+  showCost: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val gridColor = TsuSubDivider
+    val h = size.height
+    val w = size.width
+    drawLine(gridColor, Offset(0f, 2f), Offset(w, 2f), 1.dp.toPx())
+    drawLine(gridColor, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), 1.dp.toPx())
+    drawLine(TsuOuterBorder, Offset(0f, h - 1f), Offset(w, h - 1f), 1.dp.toPx())
+
+    if (daily.size < 2) return@Canvas
+    val agyVals = daily.map { if (showCost) it.agyCost else it.agyTokens.toDouble() }
+    val ccVals = daily.map { if (showCost) it.ccCost else it.ccTokens.toDouble() }
+    val codexVals = daily.map { if (showCost) it.codexCost else it.codexTokens.toDouble() }
+    val maxVal = maxOf(
+      agyVals.maxOrNull() ?: 0.0,
+      ccVals.maxOrNull() ?: 0.0,
+      codexVals.maxOrNull() ?: 0.0,
+      1.0,
+    )
+
+    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      typeface = Typeface.MONOSPACE
+      textSize = 8.5.dp.toPx()
+      color = android.graphics.Color.rgb(0x8F, 0x84, 0x7C)
+    }
+    val nc = drawContext.canvas.nativeCanvas
+    val maxLabel = if (showCost) fmtUsd(maxVal) else fmtTokens(maxVal.toLong())
+    nc.drawText(maxLabel, 2f, 10.dp.toPx(), labelPaint)
+
+    fun drawSeries(vals: List<Double>, color: Color, fillAlpha: Float) {
+      val linePath = Path()
+      val fillPath = Path()
+      val dx = w / (vals.size - 1).coerceAtLeast(1)
+      fun yAt(v: Double): Float = (h - 2f) - ((v / maxVal).toFloat().coerceIn(0f, 1f) * (h - 6f))
+      val y0 = yAt(vals[0])
+      linePath.moveTo(0f, y0)
+      fillPath.moveTo(0f, h - 1f)
+      fillPath.lineTo(0f, y0)
+      var prevX = 0f
+      var prevY = y0
+      for (i in 1 until vals.size) {
+        val x = i * dx
+        val y = yAt(vals[i])
+        val midX = (prevX + x) * 0.5f
+        linePath.cubicTo(midX, prevY, midX, y, x, y)
+        fillPath.cubicTo(midX, prevY, midX, y, x, y)
+        prevX = x
+        prevY = y
+      }
+      fillPath.lineTo(w, h - 1f)
+      fillPath.close()
+      drawPath(path = fillPath, color = color.copy(alpha = fillAlpha))
+      drawPath(
+        path = linePath,
+        color = color,
+        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+      )
+    }
+
+    drawSeries(agyVals, AgentColorAgy, 0.18f)
+    drawSeries(codexVals, AgentColorCodex, 0.10f)
+    drawSeries(ccVals, AgentColorCc, 0.12f)
   }
 }
 
@@ -1047,7 +1500,7 @@ private fun TsugumoriMediaHeroCard(
                       .padding(horizontal = 5.dp, vertical = 1.dp),
                   ) {
                     Text(
-                      text = "01/02",
+                      text = "01/03",
                       color = TsuArtist,
                       fontFamily = FontFamily.Monospace,
                       fontWeight = FontWeight.Bold,
