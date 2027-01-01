@@ -12,7 +12,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -109,16 +111,18 @@ class DockBridgeClient(context: Context) {
     if (first != null) return@withContext first
 
     val now = System.currentTimeMillis()
-    if (now - lastDiscoveryAttemptMs < DISCOVERY_COOLDOWN_MS) {
-      return@withContext null
+    if (now - lastDiscoveryAttemptMs >= DISCOVERY_COOLDOWN_MS) {
+      lastDiscoveryAttemptMs = now
+      val discovered = discoverBridge()
+      if (discovered != null && discovered.host.isNotBlank() && discovered.port in 1..65535) {
+        saveEndpoint(discovered.host, discovered.port)
+        val res = tryFetch("http://${discovered.host}:${discovered.port}")
+        if (res != null) return@withContext res
+      }
     }
-    lastDiscoveryAttemptMs = now
-    val discovered = discoverBridge() ?: return@withContext null
-    if (discovered.host.isNotBlank() && discovered.port in 1..65535) {
-      saveEndpoint(discovered.host, discovered.port)
-      return@withContext tryFetch("http://${discovered.host}:${discovered.port}")
-    }
-    null
+
+    // Quick localhost fallback for `adb reverse tcp:17190 tcp:17190`.
+    tryFetch("http://127.0.0.1:$DEFAULT_PORT")
   }
 
   private fun tryFetch(rootUrl: String): DockWorkstationStatus? = runCatching {
@@ -157,17 +161,32 @@ class DockBridgeClient(context: Context) {
   }
 
   private fun discoverBridge(): DockDiscoveryResponse? = runCatching {
+    val targets = linkedSetOf<InetAddress>()
+    runCatching {
+      val ifaces = NetworkInterface.getNetworkInterfaces()
+      while (ifaces != null && ifaces.hasMoreElements()) {
+        val nif = ifaces.nextElement()
+        if (!nif.isUp || nif.isLoopback) continue
+        for (addr in nif.interfaceAddresses) {
+          val bcast = addr.broadcast
+          if (bcast is Inet4Address) {
+            targets.add(bcast)
+          }
+        }
+      }
+    }
+    runCatching { targets.add(InetAddress.getByName("255.255.255.255")) }
+
     DatagramSocket().use { socket ->
       socket.broadcast = true
       socket.soTimeout = 1200
       val msg = DISCOVERY_PAYLOAD.toByteArray(Charsets.US_ASCII)
-      val packet = DatagramPacket(
-        msg,
-        msg.size,
-        InetAddress.getByName("255.255.255.255"),
-        UDP_DISCOVERY_PORT,
-      )
-      socket.send(packet)
+      for (target in targets) {
+        runCatching {
+          val packet = DatagramPacket(msg, msg.size, target, UDP_DISCOVERY_PORT)
+          socket.send(packet)
+        }
+      }
       val buf = ByteArray(1024)
       val reply = DatagramPacket(buf, buf.size)
       socket.receive(reply)
@@ -185,7 +204,7 @@ class DockBridgeClient(context: Context) {
     private const val DEFAULT_PORT = 17190
     private const val UDP_DISCOVERY_PORT = 17191
     private const val DISCOVERY_PAYLOAD = "EDITH_DOCK_DISCOVER"
-    private const val DISCOVERY_COOLDOWN_MS = 10_000L
+    private const val DISCOVERY_COOLDOWN_MS = 3_000L
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
   }
 }
