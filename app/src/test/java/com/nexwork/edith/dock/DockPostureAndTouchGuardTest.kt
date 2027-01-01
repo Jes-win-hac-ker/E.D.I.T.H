@@ -132,4 +132,14 @@ class DockPostureAndTouchGuardTest {
     assertEquals("\u28FF".repeat(cols), fullTop)
     assertEquals("\u28FF".repeat(cols), fullBottom)
   }
+
+  @Test
+  fun fmtTokensAndUsd_formatsCleanly() {
+    assertEquals("42", fmtTokens(42L))
+    assertEquals("18.6K", fmtTokens(18_600L))
+    assertEquals("1.2M", fmtTokens(1_240_000L))
+    assertEquals("1.0B", fmtTokens(1_020_000_000L))
+    assertEquals("$0.00", fmtUsd(0.0))
+    assertEquals("$4.35", fmtUsd(4.352))
+  }
 }

@@ -4,8 +4,14 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -164,6 +170,14 @@ fun EdithDockScreen(
   val (shiftX, shiftY) = PIXEL_SHIFT_STEPS[shiftIndex]
   val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+  val mediaPlaying = state.workstation?.media?.status == "Playing"
+  var manualHeroPage by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(mediaPlaying) {
+    manualHeroPage = null
+  }
+  val activeHeroPage = manualHeroPage ?: if (mediaPlaying) 0 else 1
+  val toggleHeroPage = { manualHeroPage = if (activeHeroPage == 0) 1 else 0 }
+
   val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
   val secFmt = remember { SimpleDateFormat("ss", Locale.getDefault()) }
   val dateFmt = remember { SimpleDateFormat("EEE dd MMM", Locale.getDefault()) }
@@ -212,11 +226,13 @@ fun EdithDockScreen(
               .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            TsugumoriMediaHeroCard(
+            DockHeroSwitcher(
+              activePage = activeHeroPage,
               workstation = state.workstation,
               touchUnlocked = state.touchUnlocked,
               onAction = onAction,
               onSeek = onSeek,
+              onTogglePage = toggleHeroPage,
               modifier = Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(),
@@ -248,11 +264,13 @@ fun EdithDockScreen(
             muted = muted,
             modifier = Modifier.fillMaxWidth(),
           )
-          TsugumoriMediaHeroCard(
+          DockHeroSwitcher(
+            activePage = activeHeroPage,
             workstation = state.workstation,
             touchUnlocked = state.touchUnlocked,
             onAction = onAction,
             onSeek = onSeek,
+            onTogglePage = toggleHeroPage,
             modifier = Modifier
               .fillMaxWidth()
               .wrapContentHeight(),
@@ -269,7 +287,8 @@ fun EdithDockScreen(
       }
     }
 
-    // Double-tap touch guard: swallows accidental single touches while locked.
+    // Double-tap touch guard: swallows accidental single touches while locked,
+    // while still allowing horizontal slide between Media Player and Antigravity Stream.
     if (!state.touchUnlocked) {
       Box(
         modifier = Modifier
@@ -277,6 +296,26 @@ fun EdithDockScreen(
           .pointerInput(Unit) {
             detectTapGestures(
               onDoubleTap = { onDoubleTapUnlock() },
+            )
+          }
+          .pointerInput(activeHeroPage) {
+            var accumX = 0f
+            val thresholdPx = 48.dp.toPx()
+            detectHorizontalDragGestures(
+              onDragStart = { accumX = 0f },
+              onDragEnd = {
+                if (abs(accumX) >= thresholdPx) {
+                  toggleHeroPage()
+                }
+                accumX = 0f
+              },
+              onDragCancel = { accumX = 0f },
+              onHorizontalDrag = { change, dragAmount ->
+                accumX += dragAmount
+                if (abs(accumX) >= thresholdPx) {
+                  change.consume()
+                }
+              },
             )
           },
       )
@@ -459,6 +498,353 @@ private fun DockLeftCompactColumn(
   }
 }
 
+internal fun fmtTokens(count: Long): String = when {
+  count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
+  count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+  count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
+  else -> count.coerceAtLeast(0L).toString()
+}
+
+internal fun fmtUsd(usd: Double): String =
+  String.format(Locale.US, "$%.2f", if (usd.isFinite() && usd >= 0.0) usd else 0.0)
+
+@Composable
+private fun DockHeroSwitcher(
+  activePage: Int,
+  workstation: DockWorkstationStatus?,
+  touchUnlocked: Boolean,
+  onAction: (String) -> Unit,
+  onSeek: (Double) -> Unit,
+  onTogglePage: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  AnimatedContent(
+    targetState = activePage,
+    transitionSpec = {
+      val dir = if (targetState > initialState) 1 else -1
+      (slideInHorizontally(tween(220)) { w -> dir * w / 3 } + fadeIn(tween(200))) togetherWith
+        (slideOutHorizontally(tween(220)) { w -> -dir * w / 3 } + fadeOut(tween(180)))
+    },
+    label = "dockHeroSwitcher",
+    modifier = modifier,
+  ) { page ->
+    if (page == 0) {
+      TsugumoriMediaHeroCard(
+        workstation = workstation,
+        touchUnlocked = touchUnlocked,
+        onAction = onAction,
+        onSeek = onSeek,
+        onTogglePage = onTogglePage,
+        modifier = Modifier
+          .fillMaxWidth()
+          .wrapContentHeight(),
+      )
+    } else {
+      AntigravityStreamHeroCard(
+        info = workstation?.antigravity ?: DockAntigravityInfo(),
+        touchUnlocked = touchUnlocked,
+        onTogglePage = onTogglePage,
+        modifier = Modifier
+          .fillMaxWidth()
+          .wrapContentHeight(),
+      )
+    }
+  }
+}
+
+/**
+ * Antigravity Harness live request stream + estimated USD spend & token counter card.
+ * Matches `TsugumoriMediaHeroCard` exact height so the bottom panel never shifts.
+ */
+@Composable
+private fun AntigravityStreamHeroCard(
+  info: DockAntigravityInfo,
+  touchUnlocked: Boolean,
+  onTogglePage: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val style = LocalLauncherStyle.current
+  val statusText = when {
+    !info.active -> "OFFLINE"
+    info.streaming -> "STREAMING"
+    else -> "IDLE"
+  }
+  val swipeMod = if (touchUnlocked) {
+    Modifier.pointerInput(Unit) {
+      var accumX = 0f
+      val thresholdPx = 48.dp.toPx()
+      detectHorizontalDragGestures(
+        onDragStart = { accumX = 0f },
+        onDragEnd = {
+          if (abs(accumX) >= thresholdPx) onTogglePage()
+          accumX = 0f
+        },
+        onDragCancel = { accumX = 0f },
+        onHorizontalDrag = { change, dragAmount ->
+          accumX += dragAmount
+          if (abs(accumX) >= thresholdPx) change.consume()
+        },
+      )
+    }
+  } else {
+    Modifier
+  }
+
+  Box(
+    modifier = modifier
+      .background(TsuSurface, RectangleShape)
+      .border(1.dp, TsuOuterBorder, RectangleShape)
+      .drawBehind {
+        val len = 11.dp.toPx()
+        val sw = 1.dp.toPx()
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(len, 0f), sw)
+        drawLine(TsuAccent, Offset(0f, 0f), Offset(0f, len), sw)
+        drawLine(TsuAccent, Offset(size.width - len, size.height), Offset(size.width, size.height), sw)
+        drawLine(TsuAccent, Offset(size.width, size.height - len), Offset(size.width, size.height), sw)
+      }
+      .padding(1.dp)
+      .then(swipeMod),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentHeight(),
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bodyHeight = (maxWidth * 0.36f).coerceAtLeast(156.dp)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(bodyHeight)
+            .clipToBounds()
+            .drawBehind {
+              val step = 24.dp.toPx().coerceAtLeast(1f)
+              val gridColor = TsuAccent.copy(alpha = 0.035f)
+              var x = 0f
+              while (x < size.width) {
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                x += step
+              }
+              var y = 0f
+              while (y < size.height) {
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                y += step
+              }
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            // Header strip
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "AGY // ${info.conversationId.ifBlank { "--------" }}",
+                  color = TsuTrackNum,
+                  fontFamily = FontFamily.Monospace,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.sp,
+                  letterSpacing = 0.8.sp,
+                )
+                Text(
+                  text = info.model.ifBlank { "HARNESS" }.uppercase(Locale.US),
+                  color = TsuMuted,
+                  fontFamily = FontFamily.Monospace,
+                  fontWeight = FontWeight.Medium,
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                )
+                if (info.activeSessions > 1) {
+                  Text(
+                    text = "· ${info.activeSessions} ACT",
+                    color = TsuAccent,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                  )
+                }
+              }
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(6.dp)
+                    .background(if (info.streaming) TsuAccent else TsuPipIdle, RectangleShape),
+                )
+                Text(
+                  text = statusText,
+                  color = TsuMuted,
+                  fontFamily = style.telemetryFontFamily,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 11.sp,
+                  letterSpacing = 0.9.sp,
+                )
+                Box(
+                  modifier = Modifier
+                    .border(0.8.dp, TsuOuterBorder, RectangleShape)
+                    .clickable(enabled = touchUnlocked, onClick = onTogglePage)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                  Text(
+                    text = "02/02",
+                    color = TsuArtist,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                  )
+                }
+              }
+            }
+
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(TsuSubDivider, RectangleShape),
+            )
+
+            // Live request / tool stream feed
+            val visibleEvents = info.events.takeLast(6)
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+              if (visibleEvents.isEmpty()) {
+                Text(
+                  text = if (info.active) "WAITING FOR REQUEST STREAM..." else "NO ACTIVE ANTIGRAVITY LOG",
+                  color = TsuLabel,
+                  fontFamily = FontFamily.Monospace,
+                  fontSize = 12.sp,
+                )
+              } else {
+                for (ev in visibleEvents) {
+                  val tagColor = when {
+                    ev.status == "RUN" -> TsuAccent
+                    ev.tag == "CMD" || ev.tag == "TOOL" -> TsuTrackNum
+                    else -> TsuMuted
+                  }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = ev.time,
+                      color = TsuLabel,
+                      fontFamily = FontFamily.Monospace,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = "[${ev.tag}]",
+                      color = tagColor,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = ev.summary,
+                      color = if (ev.status == "RUN") TsuAccent else TsuFg,
+                      fontFamily = FontFamily.Monospace,
+                      fontSize = 11.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                      modifier = Modifier
+                        .size(4.dp)
+                        .background(if (ev.status == "RUN") TsuAccent else TsuPipIdle.copy(alpha = 0.6f), RectangleShape),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Bottom Spend & Token Footer (height matches TsugumoriMediaHeroCard footer)
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .drawBehind {
+            drawLine(TsuLineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+          }
+          .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "~${fmtUsd(info.todayCostUsd)}",
+              color = TsuAccent,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              fontSize = 20.sp,
+            )
+            Text(
+              text = "TODAY ${fmtTokens(info.todayTokens)} TOK",
+              color = TsuFg,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.5.sp,
+            )
+          }
+          Text(
+            text = "SESS ~${fmtUsd(info.sessionCostUsd)} · ${fmtTokens(info.sessionTokens)}",
+            color = TsuMuted,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.5.sp,
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "IN ${fmtTokens(info.todayInputTokens)}  CACHE ${fmtTokens(info.todayCacheTokens)}  OUT ${fmtTokens(info.todayOutputTokens)}",
+            color = TsuLabel,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = "‹ SLIDE MEDIA ›",
+            color = TsuMuted,
+            fontFamily = style.telemetryFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.5.sp,
+            letterSpacing = 0.8.sp,
+          )
+        }
+      }
+    }
+  }
+}
+
 /**
  * Hyprland Quickshell Tsugumori Player.qml Hero Card (without the TSUGUMORI header bar).
  */
@@ -468,6 +854,7 @@ private fun TsugumoriMediaHeroCard(
   touchUnlocked: Boolean,
   onAction: (String) -> Unit,
   onSeek: (Double) -> Unit,
+  onTogglePage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val style = LocalLauncherStyle.current
@@ -653,6 +1040,20 @@ private fun TsugumoriMediaHeroCard(
                     fontSize = 12.sp,
                     letterSpacing = 1.0.sp,
                   )
+                  Box(
+                    modifier = Modifier
+                      .border(0.8.dp, TsuOuterBorder, RectangleShape)
+                      .clickable(enabled = touchUnlocked, onClick = onTogglePage)
+                      .padding(horizontal = 5.dp, vertical = 1.dp),
+                  ) {
+                    Text(
+                      text = "01/02",
+                      color = TsuArtist,
+                      fontFamily = FontFamily.Monospace,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 9.5.sp,
+                    )
+                  }
                 }
               }
 

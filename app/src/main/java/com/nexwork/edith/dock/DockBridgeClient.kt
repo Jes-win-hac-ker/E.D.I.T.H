@@ -36,6 +36,32 @@ data class DockRunCommand(
 )
 
 @Serializable
+data class DockAntigravityEvent(
+  val time: String = "",
+  val tag: String = "",
+  val summary: String = "",
+  val status: String = "",
+)
+
+@Serializable
+data class DockAntigravityInfo(
+  val active: Boolean = false,
+  val streaming: Boolean = false,
+  val conversationId: String = "",
+  val activeSessions: Int = 0,
+  val model: String = "",
+  val stepIndex: Int = 0,
+  val todayTokens: Long = 0L,
+  val todayInputTokens: Long = 0L,
+  val todayCacheTokens: Long = 0L,
+  val todayOutputTokens: Long = 0L,
+  val todayCostUsd: Double = 0.0,
+  val sessionTokens: Long = 0L,
+  val sessionCostUsd: Double = 0.0,
+  val events: List<DockAntigravityEvent> = emptyList(),
+)
+
+@Serializable
 data class DockWorkstationStatus(
   val hostname: String = "",
   val timestampMs: Long = 0L,
@@ -57,6 +83,7 @@ data class DockWorkstationStatus(
   val volumeMuted: Boolean = false,
   val media: DockMediaInfo = DockMediaInfo(),
   val runCommands: List<DockRunCommand> = emptyList(),
+  val antigravity: DockAntigravityInfo = DockAntigravityInfo(),
 )
 
 @Serializable
