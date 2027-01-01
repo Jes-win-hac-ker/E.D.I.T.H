@@ -61,6 +61,7 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
   private var sensorManager: SensorManager? = null
   private var postureSensor: Sensor? = null
   private var batteryReceiverRegistered = false
+  private var dockOrientation: DockScreenOrientation = DockScreenOrientation.LANDSCAPE
 
   private val touchGuard = DockTouchGuard(unlockDurationMs = 15_000L)
   private var uiState by mutableStateOf(DockUiState())
@@ -91,7 +92,7 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
     val w = window
     if (w != null) {
-      requestLandscapeOrientation()
+      applyDockOrientation(dockOrientation)
       WindowCompat.setDecorFitsSystemWindows(w, false)
       WindowInsetsControllerCompat(w, w.decorView).apply {
         hide(WindowInsetsCompat.Type.systemBars())
@@ -180,7 +181,7 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
   override fun onDreamingStarted() {
     super.onDreamingStarted()
-    requestLandscapeOrientation()
+    applyDockOrientation(dockOrientation)
     touchGuard.lock()
     registerBatteryReceiver()
     startPostureSensor()
@@ -227,6 +228,17 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
     super.onDreamingStopped()
   }
 
+  override fun onWindowAttributesChanged(attrs: WindowManager.LayoutParams?) {
+    super.onWindowAttributesChanged(attrs)
+    val lp = attrs ?: return
+    val w = window ?: return
+    // DreamService.onWindowAttributesChanged is a no-op; push attribute updates
+    // (screenOrientation, cutout mode, brightness) directly to WindowManager.
+    if (w.decorView.isAttachedToWindow) {
+      runCatching { w.windowManager.updateViewLayout(w.decorView, lp) }
+    }
+  }
+
   override fun onDetachedFromWindow() {
     stopPostureSensor()
     unregisterBatteryReceiver()
@@ -239,38 +251,73 @@ class EdithDockDreamService : DreamService(), SensorEventListener {
 
   override fun onSensorChanged(event: SensorEvent) {
     if (event.values.size < 3) return
-    val next = DockPostureDetector.classify(
-      gx = event.values[0],
-      gy = event.values[1],
-      gz = event.values[2],
+    val gx = event.values[0]
+    val gy = event.values[1]
+    val gz = event.values[2]
+    val nextPosture = DockPostureDetector.classify(
+      gx = gx,
+      gy = gy,
+      gz = gz,
       previous = uiState.posture,
     )
-    if (next != uiState.posture) {
-      uiState = uiState.copy(posture = next)
+    val nextOrientation = DockPostureDetector.classifyOrientation(
+      gx = gx,
+      gy = gy,
+      gz = gz,
+      previous = dockOrientation,
+    )
+    if (nextPosture != uiState.posture) {
+      uiState = uiState.copy(posture = nextPosture)
       syncTouchAndBrightness()
+    }
+    if (nextOrientation != dockOrientation) {
+      applyDockOrientation(nextOrientation)
     }
   }
 
   override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-  private fun requestLandscapeOrientation() {
+  private fun applyDockOrientation(orientation: DockScreenOrientation) {
+    dockOrientation = orientation
+    val activityOrientation = when (orientation) {
+      DockScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      DockScreenOrientation.REVERSE_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+      DockScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      DockScreenOrientation.REVERSE_PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+    }
+
     val w = window ?: return
+
+    // Walk the ContextWrapper chain to reach DreamActivity / Somnambulator (or any hosting Activity).
+    // Explicit fixed orientations bypass Android's system auto-rotate lock
+    // (unlike SENSOR_LANDSCAPE, which can be ignored when accelerometer_rotation=0).
     var ctx: Context? = w.context
     while (ctx != null) {
       if (ctx is Activity) {
-        ctx.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        ctx.requestedOrientation = activityOrientation
         break
       }
       ctx = (ctx as? ContextWrapper)?.baseContext
     }
+
     val lp = w.attributes
-    lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    var attrsChanged = false
+    if (lp.screenOrientation != activityOrientation) {
+      lp.screenOrientation = activityOrientation
+      attrsChanged = true
+    }
+    val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     } else {
       WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
-    w.attributes = lp
+    if (lp.layoutInDisplayCutoutMode != cutoutMode) {
+      lp.layoutInDisplayCutoutMode = cutoutMode
+      attrsChanged = true
+    }
+    if (attrsChanged) {
+      w.attributes = lp
+    }
   }
 
   private fun syncTouchAndBrightness() {
