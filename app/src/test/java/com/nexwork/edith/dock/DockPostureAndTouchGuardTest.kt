@@ -142,4 +142,51 @@ class DockPostureAndTouchGuardTest {
     assertEquals("$0.00", fmtUsd(0.0))
     assertEquals("$4.35", fmtUsd(4.352))
   }
+
+  @Test
+  fun isLikelyAdMedia_detectsAdsAndIgnoresRegularMusic() {
+    assertFalse(isLikelyAdMedia(null))
+    assertFalse(
+      isLikelyAdMedia(
+        DockMediaInfo(
+          status = "Playing",
+          title = "Paparazzi (Dubstep)",
+          artist = "Alximo - Topic",
+          lengthSecs = 221.0,
+          isAd = false,
+        ),
+      ),
+    )
+    assertTrue(
+      isLikelyAdMedia(
+        DockMediaInfo(
+          status = "Playing",
+          title = "Advertisement",
+          artist = "",
+          lengthSecs = 15.0,
+          isAd = true,
+        ),
+      ),
+    )
+    assertTrue(
+      isLikelyAdMedia(
+        DockMediaInfo(
+          status = "Playing",
+          title = "YouTube",
+          artist = "",
+          lengthSecs = 15.0,
+          isAd = false,
+        ),
+      ),
+    )
+    assertFalse(
+      isLikelyAdMedia(
+        DockMediaInfo(
+          status = "Stopped",
+          title = "Ad",
+          isAd = true,
+        ),
+      ),
+    )
+  }
 }

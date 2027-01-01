@@ -27,6 +27,7 @@ data class DockMediaInfo(
   val positionSecs: Double = 0.0,
   val lengthSecs: Double = 0.0,
   val canSeek: Boolean = false,
+  val isAd: Boolean = false,
 )
 
 @Serializable

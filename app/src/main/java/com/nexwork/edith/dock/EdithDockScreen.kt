@@ -1314,6 +1314,7 @@ private fun TsugumoriMediaHeroCard(
   val activeMedia = workstation?.media?.takeIf { it.status != "Stopped" }
   val mediaAvailable = activeMedia != null
   val isPlaying = activeMedia?.status == "Playing"
+  val isAd = activeMedia?.let { isLikelyAdMedia(it) } == true
   val title = activeMedia?.title?.takeIf { it.isNotBlank() } ?: "NO MEDIA"
   val artist = if (activeMedia != null) {
     activeMedia.artist.takeIf { it.isNotBlank() } ?: "UNKNOWN ARTIST"
@@ -1332,6 +1333,7 @@ private fun TsugumoriMediaHeroCard(
   }
   val statusText = when {
     activeMedia == null -> "IDLE"
+    isAd -> "AD"
     isPlaying -> "PLAYING"
     else -> "PAUSED"
   }
@@ -1483,7 +1485,7 @@ private fun TsugumoriMediaHeroCard(
                   Box(
                     modifier = Modifier
                       .size(6.dp)
-                      .background(if (isPlaying) TsuAccent else TsuPipIdle, RectangleShape),
+                      .background(if (isPlaying || isAd) TsuAccent else TsuPipIdle, RectangleShape),
                   )
                   Text(
                     text = statusText,
@@ -1571,29 +1573,38 @@ private fun TsugumoriMediaHeroCard(
               // Transport Buttons
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isAd) 6.dp else 8.dp),
               ) {
                 TsuTransportButton(
                   label = "PREV",
                   enabled = touchUnlocked && mediaAvailable,
                   primary = false,
                   onClick = { onAction("media_prev") },
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.weight(if (isAd) 0.85f else 1f),
                 )
                 TsuTransportButton(
                   label = if (isPlaying) "PAUSE" else "PLAY",
                   enabled = touchUnlocked && mediaAvailable,
-                  primary = true,
+                  primary = !isAd,
                   onClick = { onAction("media_play_pause") },
-                  modifier = Modifier.weight(1.4f),
+                  modifier = Modifier.weight(if (isAd) 1.15f else 1.4f),
                 )
                 TsuTransportButton(
                   label = "NEXT",
                   enabled = touchUnlocked && mediaAvailable,
                   primary = false,
                   onClick = { onAction("media_next") },
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.weight(if (isAd) 0.85f else 1f),
                 )
+                if (isAd) {
+                  TsuTransportButton(
+                    label = "SKIP AD",
+                    enabled = touchUnlocked && mediaAvailable,
+                    primary = true,
+                    onClick = { onAction("skip_ad") },
+                    modifier = Modifier.weight(1.05f),
+                  )
+                }
               }
             }
           }
@@ -2256,6 +2267,20 @@ private fun LoqBrailleGraphMetric(
       }
     }
   }
+}
+
+internal fun isLikelyAdMedia(media: DockMediaInfo?): Boolean {
+  if (media == null || media.status == "Stopped") return false
+  if (media.isAd) return true
+  val t = media.title.trim().lowercase(Locale.ROOT)
+  val a = media.artist.trim().lowercase(Locale.ROOT)
+  val al = media.album.trim().lowercase(Locale.ROOT)
+  if (t in setOf("ad", "ads", "advertisement", "commercial", "sponsored")) return true
+  if (t.contains("advertisement") || t.contains("video will play after") || t.contains("skip ads") || t.contains("sponsored ad")) return true
+  if (a in setOf("youtube ads", "advertisement", "commercial")) return true
+  if (al in setOf("youtube ads", "advertisement", "commercial")) return true
+  if (media.lengthSecs in 1.0..65.0 && a.isBlank()) return true
+  return false
 }
 
 private fun Modifier.starkDockPlate(
